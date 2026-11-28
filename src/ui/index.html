@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<title>MZI – Přehled technických podmínek</title>
+<style>
+body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; }
+h1 { font-size: 1.4rem; }
+label { display: block; margin-top: 1rem; font-weight: 600; }
+input, textarea, button { width: 100%; box-sizing: border-box; margin-top: .3rem; padding: .6rem; font-size: 1rem; }
+button { background: #1a6b3c; color: #fff; border: none; cursor: pointer; margin-top: 1rem; }
+button:disabled { opacity: .5; }
+#vysledek, #znalosti { margin-top: 1.5rem; }
+.muted { color: #555; }
+</style>
+</head>
+<body>
+<h1>MZI – Přehled technických podmínek</h1>
+<p class="muted">Fáze 1 – kostra. Lokálně, bez cloudu. Výstup: DOCX + PDF.</p>
+
+<label for="soubor">1. Nahraj projekt (PDF, DOCX nebo TXT)</label>
+<input type="file" id="soubor" accept=".pdf,.docx,.txt">
+<button id="nahratBtn">Nahrát projekt</button>
+<p id="nahranStav" class="muted"></p>
+
+<label for="pozadavek">2. Konkrétní požadavek</label>
+<textarea id="pozadavek" rows="3" placeholder="např. výsadba uličního stromořadí v ulici…"></textarea>
+
+<button id="generovatBtn" disabled>Vygenerovat přehled (DOCX + PDF)</button>
+
+<div id="vysledek"></div>
+
+<div id="znalosti">
+  <h2>Znalostní báze CMZI</h2>
+  <p class="muted">Zatím jen seznam dokumentů. Stažení souborů je Fáze 3.</p>
+  <ul id="cmziSeznam"></ul>
+</div>
+
+<script>
+let projectId = null;
+let projectNazev = "";
+
+async function nactiZnalosti() {
+  const r = await fetch("/api/knowledge-base");
+  const data = await r.json();
+  const ul = document.getElementById("cmziSeznam");
+  ul.innerHTML = "";
+  data.forEach(d => {
+    const li = document.createElement("li");
+    li.textContent = d.nazev + " – " + d.stav;
+    ul.appendChild(li);
+  });
+}
+nactiZnalosti();
+
+document.getElementById("nahratBtn").onclick = async () => {
+  const f = document.getElementById("soubor").files[0];
+  if (!f) { alert("Vyber nejdřív soubor."); return; }
+  const fd = new FormData();
+  fd.append("soubor", f);
+  const r = await fetch("/api/upload", { method: "POST", body: fd });
+  const data = await r.json();
+  if (!r.ok) { alert(data.chyba || "Nahrání selhalo."); return; }
+  projectId = data.id;
+  projectNazev = data.nazev;
+  document.getElementById("nahranStav").textContent = "Nahráno: " + data.nazev + " (id " + data.id + ")";
+  document.getElementById("generovatBtn").disabled = false;
+};
+
+document.getElementById("generovatBtn").onclick = async () => {
+  const pozadavek = document.getElementById("pozadavek").value;
+  const r = await fetch("/api/generate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ project_id: projectId, pozadavek })
+  });
+  const data = await r.json();
+  if (!r.ok) { alert(data.chyba || "Generování selhalo."); return; }
+  document.getElementById("vysledek").innerHTML =
+    "<h2>Hotovo – prázdný přehled (Fáze 1)</h2>" +
+    "<p><a href='" + data.docx_url + "'>Stáhnout DOCX</a></p>" +
+    "<p><a href='" + data.pdf_url + "'>Stáhnout PDF</a></p>" +
+    "<p class='muted'>Podmínky zatím prázdné – to je Fáze 2.</p>";
+};
+</script>
+</body>
+</html>

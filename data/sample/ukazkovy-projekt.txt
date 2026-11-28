@@ -1,0 +1,9 @@
+Ukázkový projekt – MZI (Fáze 1)
+================================
+
+Ulice: Ukázková ulice, Praha
+Záměr: výsadba uličního stromořadí, 12 stromů
+Prvky MZI: prokořenitelný prostor, závlaha, vsak dešťové vody
+
+Tento soubor slouží jen k ověření prázdného běhu.
+Ve Fázi 1 se z něj čte text, podmínky se zatím negenerují.

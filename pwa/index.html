@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1a6b3c">
+<meta name="description" content="Přehled technických podmínek MZI pro žadatele požadavku z nahraného projektu.">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="MZI">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
+<!-- PNG ikony (192/512, apple-touch-icon) nejsou v repozitáři – konektor GitHubu neumí nahrát binární soubory. Po ručním nahrání PNG do icons/ vrátit odkazy na PNG. -->
+<title>MZI – Přehled technických podmínek</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, sans-serif; max-width: 720px; margin: 0 auto; padding: 1rem 1rem 3rem; color: #1a1a1a; }
+  header { display: flex; align-items: center; gap: .8rem; }
+  header img { width: 52px; height: 52px; border-radius: 12px; }
+  h1 { font-size: 1.3rem; margin: 0; }
+  .muted { color: #555; }
+  .pill { display: inline-block; padding: .15rem .6rem; border-radius: 999px; background: #e6f2e9; color: #1a6b3c; font-size: .85rem; }
+  label { display: block; margin-top: 1.2rem; font-weight: 600; }
+  input, textarea, button { width: 100%; margin-top: .35rem; padding: .7rem; font-size: 1rem; border-radius: 8px; }
+  input, textarea { border: 1px solid #ccc; }
+  button { background: #1a6b3c; color: #fff; border: none; cursor: pointer; margin-top: 1rem; }
+  button:disabled { opacity: .5; }
+  button.secondary { background: #fff; color: #1a6b3c; border: 1px solid #1a6b3c; }
+  #stav { margin-top: 1rem; padding: .7rem; border-radius: 8px; background: #f2f2f2; white-space: pre-wrap; }
+  #vysledek a { display: block; margin-top: .5rem; }
+  #installBox { display: none; margin-top: 1rem; padding: .8rem; border: 1px solid #1a6b3c; border-radius: 8px; background: #eef7f0; }
+  ul { padding-left: 1.2rem; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #111; color: #eee; }
+    .muted { color: #aaa; }
+    input, textarea { background: #222; color: #eee; border-color: #555; }
+    #stav { background: #222; }
+  }
+</style>
+<!-- Žádné CDN knihovny: DOCX i PDF se generují čistým JavaScriptem,
+     aby aplikace fungovala i plně offline. PDF text se volitelně
+     čte přes pdf.js, který se načte jen při nahrání PDF (jinak nic). -->
+</head>
+<body>
+<header>
+  <img src="./icons/icon.svg" alt="MZI">
+  <div>
+    <h1>MZI – Přehled technických podmínek</h1>
+    <span class="pill">PWA · funguje i offline</span>
+  </div>
+</header>
+<p class="muted">Lokální nástroj v telefonu. Nahraj projekt, zadej požadavek a stáhni si přehled jako DOCX a PDF. Data zůstávají v telefonu.</p>
+<p id="offlineStav" class="muted"></p>
+
+<div id="installBox">
+  <strong>Přidat na plochu</strong>
+  <p id="installText">Na iPhonu: Sdílet → Přidat na plochu. Na Androidu: menu prohlížeče → Instalovat aplikaci.</p>
+  <button id="installBtn" class="secondary" type="button">Instalovat aplikaci</button>
+</div>
+
+<label for="soubor">1. Nahraj projekt (PDF, DOCX nebo TXT)</label>
+<input type="file" id="soubor" accept=".pdf,.docx,.txt">
+<button id="nahratBtn" type="button">Nahrát projekt</button>
+
+<label for="pozadavek">2. Konkrétní požadavek</label>
+<textarea id="pozadavek" rows="3" placeholder="např. výsadba uličního stromořadí v ulici…"></textarea>
+
+<label for="zdrojUrl">3. Vlastní zdroje – odkazy (nepovinné)</label>
+<input type="url" id="zdrojUrl" placeholder="https://… – odkaz na normu, metodiku, mapu…" inputmode="url">
+<input type="text" id="zdrojNazev" placeholder="Název zdroje (nepovinné, jinak se použije adresa)">
+<button id="pridatZdrojBtn" type="button" class="secondary">Přidat odkaz jako zdroj</button>
+<ul id="zdrojeSeznam"></ul>
+
+<button id="generovatBtn" type="button" disabled>Vygenerovat přehled (DOCX + PDF)</button>
+<button id="tiskBtn" type="button" class="secondary">Tisk do PDF (záloha přes prohlížeč)</button>
+
+<div id="stav">Zatím nic nenahráno.</div>
+<div id="vysledek"></div>
+
+<h2>Znalostní báze CMZI</h2>
+<p class="muted">Zatím jen seznam dokumentů. Stažení souborů je Fáze 3.</p>
+<ul id="cmziSeznam"></ul>
+
+<h2>Jak to funguje</h2>
+<p class="muted">Fáze 1 (PWA kostra): prázdný běh od nahrání po export. Podmínky se zatím nevyplňují – to je Fáze 2. Každá podmínka bude mít zdroj (dokument CMZI + strana). DOCX i PDF se generují přímo v telefonu, bez serveru a bez externích knihoven.</p>
+
+<script>
+"use strict";
+/* Stejný datový model a validace jako Python verze v ../src/logic/ */
+const CMZI = [
+  { nazev: "Městský standard plánování, výsadby a péče o uliční stromořadí jako významného prvku modrozelené infrastruktury pro adaptaci na změnu klimatu", stav: "zatím nestaženo – Fáze 3" },
+  { nazev: "Metodika tvorby pěstebních cílů uličních stromořadí hl. m. Prahy", stav: "zatím nestaženo – Fáze 3" },
+  { nazev: "Plnění očekávaných funkcí stromu uličního stromořadí", stav: "zatím nestaženo – Fáze 3" },
+  { nazev: "Manuál kvality školkařských výpěstků vysazovaných do uličních stromořadí hl. m. Prahy", stav: "zatím nestaženo – Fáze 3" },
+];
+const POVOLENE = [".pdf", ".docx", ".txt"];
+const MAX_POZADEK = 2000;
+const state = { project: null, text: "", zdroje: [] };
+
+const $ = (id) => document.getElementById(id);
+const stavEl = $("stav");
+
+function setStav(t) { stavEl.textContent = t; }
+function pripona(nazev) {
+  const i = nazev.lastIndexOf(".");
+  return i < 0 ? "" : nazev.slice(i).toLowerCase();
+}
+function validatePozadavek(text) {
+  const c = (text || "").trim();
+  if (!c) throw new Error("Požadavek nesmí být prázdný.");
+  if (c.length > MAX_POZADEK) throw new Error("Požadavek je moc dlouhý (" + c.length + " znaků, maximum je " + MAX_POZADEK + ").");
+  return c;
+}
+function validateSoubor(nazev) {
+  const p = pripona(nazev);
+  if (!POVOLENE.includes(p)) throw new Error("Nepodporovaný formát '" + p + "'. Povolené jsou: PDF, DOCX, TXT.");
+  return p;
+}
+function bezDiakritiky(s) {
+  return (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/–/g, "-");
+}
+function escapeXml(s) {
+  return (s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+function ulozitDoPameti() {
+  try {
+    localStorage.setItem("mzi-pwa-projekt", JSON.stringify({
+      nazev: state.project ? state.project.nazev : "",
+      pozadavek: $("pozadavek").value,
+      textUkázka: state.text.slice(0, 500),
+      ulozeno: new Date().toISOString(),
+    }));
+  } catch (e) { /* localStorage nemusí být dostupný – neblokuje běh */ }
+}
+
+/* --- Extrakce textu --- */
+function nacistSkript(src, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    const timer = setTimeout(() => { s.remove(); reject(new Error("timeout")); }, timeoutMs || 8000);
+    s.onload = () => { clearTimeout(timer); resolve(); };
+    s.onerror = () => { clearTimeout(timer); reject(new Error("nelze načíst")); };
+    s.src = src;
+    document.head.appendChild(s);
+  });
+}
+async function extractPdfText(buf) {
+  // Volitelné: pdf.js jen při nahrání PDF, s časovým limitem. Bez internetu vrátí "".
+  try {
+    if (typeof pdfjsLib === "undefined") {
+      await nacistSkript("https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js", 8000);
+    }
+    pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+    const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+    let out = "";
+    for (let i = 1; i <= pdf.numPages; i++) {
+      const page = await pdf.getPage(i);
+      const tc = await page.getTextContent();
+      out += tc.items.map((it) => it.str).join(" ") + "\n";
+    }
+    return out;
+  } catch (e) { return ""; }
+}
+async function extractDocxText(buf) {
+  // DOCX je ZIP: word/document.xml se vytáhne nativně (DecompressionStream),
+  // bez externí knihovny. Funguje offline v moderních prohlížečích.
+  try {
+    const view = new DataView(buf);
+    const dec = new TextDecoder();
+    // Najít End of Central Directory
+    let eocd = -1;
+    for (let i = buf.byteLength - 22; i >= 0; i--) {
+      if (view.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    }
+    if (eocd < 0) return "";
+    const total = view.getUint16(eocd + 10, true);
+    let off = view.getUint32(eocd + 16, true);
+    for (let n = 0; n < total; n++) {
+      if (view.getUint32(off, true) !== 0x02014b50) break;
+      const method = view.getUint16(off + 10, true);
+      const compSize = view.getUint32(off + 20, true);
+      const nameLen = view.getUint16(off + 28, true);
+      const extraLen = view.getUint16(off + 30, true);
+      const commentLen = view.getUint16(off + 32, true);
+      const localOff = view.getUint32(off + 42, true);
+      const name = dec.decode(new Uint8Array(buf, off + 46, nameLen));
+      if (name === "word/document.xml") {
+        const lNameLen = view.getUint16(localOff + 26, true);
+        const lExtraLen = view.getUint16(localOff + 28, true);
+        const dataStart = localOff + 30 + lNameLen + lExtraLen;
+        const comp = new Uint8Array(buf, dataStart, compSize);
+        let raw;
+        if (method === 0) raw = comp;
+        else if (method === 8 && typeof DecompressionStream !== "undefined") {
+          const stream = new Blob([comp]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+          raw = new Uint8Array(await new Response(stream).arrayBuffer());
+        } else return "";
+        const xml = dec.decode(raw);
+        return xml.replace(/<w:p[ >]/g, "\n").replace(/<[^>]+>/g, "")
+          .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").trim();
+      }
+      off += 46 + nameLen + extraLen + commentLen;
+    }
+    return "";
+  } catch (e) { return ""; }
+}
+async function extractText(file) {
+  const p = pripona(file.name);
+  if (p === ".txt") return await file.text();
+  if (p === ".pdf") return await extractPdfText(await file.arrayBuffer());
+  if (p === ".docx") return await extractDocxText(await file.arrayBuffer());
+  return "";
+}
+
+/* --- Generování DOCX čistým JS (ZIP s uloženými položkami, bez knihovny) --- */
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+function crc32(bytes) {
+  let c = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+function zipStore(entries) {
+  // entries: [{name, data: Uint8Array}] – metoda 0 (uloženo, bez komprese).
+  const enc = new TextEncoder();
+  const parts = [];
+  const central = [];
+  let offset = 0;
+  for (const e of entries) {
+    const nameB = enc.encode(e.name);
+    const crc = crc32(e.data);
+    const head = new DataView(new ArrayBuffer(30));
+    head.setUint32(0, 0x04034b50, true);
+    head.setUint16(4, 20, true);
+    head.setUint16(6, 0x0800, true); // UTF-8 jména
+    head.setUint16(8, 0, true); // metoda 0
+    head.setUint16(10, 0, true);
+    head.setUint16(12, 0, true);
+    head.setUint32(14, crc, true);
+    head.setUint32(18, e.data.length, true);
+    head.setUint32(22, e.data.length, true);
+    head.setUint16(26, nameB.length, true);
+    head.setUint16(28, 0, true);
+    parts.push(new Uint8Array(head.buffer), nameB, e.data);
+    const ch = new DataView(new ArrayBuffer(46));
+    ch.setUint32(0, 0x02014b50, true);
+    ch.setUint16(4, 20, true);
+    ch.setUint16(6, 20, true);
+    ch.setUint16(8, 0x0800, true);
+    ch.setUint16(10, 0, true);
+    ch.setUint16(12, 0, true);
+    ch.setUint16(14, 0, true);
+    ch.setUint32(16, crc, true);
+    ch.setUint32(20, e.data.length, true);
+    ch.setUint32(24, e.data.length, true);
+    ch.setUint16(28, nameB.length, true);
+    ch.setUint32(42, offset, true);
+    central.push(new Uint8Array(ch.buffer), nameB);
+    offset += 30 + nameB.length + e.data.length;
+  }
+  const centralStart = offset;
+  let centralSize = 0;
+  for (const c of central) centralSize += c.length;
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true);
+  end.setUint16(8, entries.length, true);
+  end.setUint16(10, entries.length, true);
+  end.setUint32(12, centralSize, true);
+  end.setUint32(16, centralStart, true);
+  const all = [...parts, ...central, new Uint8Array(end.buffer)];
+  const total = all.reduce((s, a) => s + a.length, 0);
+  const out = new Uint8Array(total);
+  let pos = 0;
+  for (const a of all) { out.set(a, pos); pos += a.length; }
+  return out;
+}
+function zdrojeRadky() {
+  // Vlastní zdroje ve tvaru "Název – URL", pro DOCX i PDF.
+  return state.zdroje.map((z) => (z.nazev ? z.nazev + " – " : "") + z.url);
+}
+function docxXml(projektNazev, pozadavek) {
+  const p = (t, style) => style
+    ? '<w:p><w:pPr><w:pStyle w:val="' + style + '"/></w:pPr><w:r><w:t xml:space="preserve">' + escapeXml(t) + "</w:t></w:r></w:p>"
+    : '<w:p><w:r><w:t xml:space="preserve">' + escapeXml(t) + "</w:t></w:r></w:p>";
+  const cell = (t) => '<w:tc><w:tcPr><w:tcW w:w="0" w:type="auto"/></w:tcPr>' + p(t) + "</w:tc>";
+  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    + '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
+    + p("Přehled technických podmínek – MZI", "Title")
+    + p("Projekt: " + projektNazev)
+    + p("Požadavek: " + pozadavek)
+    + p("Poznámka: Fáze 1 (PWA) – kostra. Podmínky se zatím nevyplňují, výstup má jen strukturu a prázdnou tabulku.")
+    + p("Shrnutí", "Heading1")
+    + p("Zatím žádné podmínky. Po dokončení Fáze 2 zde bude jednostránkové shrnutí s odkazem na zdroje.")
+    + p("Přehled technických podmínek", "Heading1")
+    + '<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid><w:tr>'
+    + cell("Požadavek") + cell("Podmínka") + cell("Zdroj (CMZI)") + cell("Platí pro projekt")
+    + "</w:tr></w:tbl>"
+    + p("Žádné podmínky zatím nebyly nalezeny.")
+    + p("Kolize s jinými standardy", "Heading1")
+    + p("Žádné kolize zatím nebyly nalezeny.")
+    + p("Zdroje", "Heading1")
+    + p("CMZI – Metodické dokumenty: https://www.cmzi.cz/metodické-dokumenty")
+    + zdrojeRadky().map((r) => p(r)).join("")
+    + p("Obrázky", "Heading1")
+    + p("Ve Fázi 1 žádné obrázky. Hledání obrázků je Fáze 3.")
+    + "</w:body></w:document>";
+}
+function generujDocx(projektNazev, pozadavek) {
+  const enc = new TextEncoder();
+  const files = [
+    { name: "[Content_Types].xml", data: enc.encode('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>') },
+    { name: "_rels/.rels", data: enc.encode('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>') },
+    { name: "word/document.xml", data: enc.encode(docxXml(projektNazev, pozadavek)) },
+    { name: "word/styles.xml", data: enc.encode('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style><w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:qFormat/><w:rPr><w:b/><w:sz w:val="52"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:qFormat/><w:rPr><w:b/><w:sz w:val="32"/></w:rPr></w:style></w:styles>') },
+  ];
+  const blob = new Blob([zipStore(files)], { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
+  stahnout(blob, "mzi-prehled.docx");
+}
+
+/* --- Generování PDF čistým JS (minimální validní PDF 1.4, Helvetica) --- */
+function generujPdf(projektNazev, pozadavek) {
+  // Helvetica neumí českou diakritiku bez vloženého fontu – PDF je ve Fázi 1
+  // bez diakritiky, DOCX diakritiku má. Vložení fontu je Fáze 4.
+  const radky = [
+    "Prehled technickych podminek – MZI", "",
+    "Projekt: " + projektNazev,
+    "Pozadavek: " + pozadavek, "",
+    "Faze 1 (PWA) – kostra. Podminky se zatim nevyplnuji.",
+    "Shrnuti: zatim zadne podminky.",
+    "Kolize: zadne kolize zatim nebyly nalezeny.",
+    "Zdroje: CMZI – Metodicke dokumenty",
+    ...zdrojeRadky(),
+    "Obrazky: ve Fazi 1 zadne.",
+  ];
+  let y = 750;
+  const content = radky.map((r) => {
+    const safe = bezDiakritiky(r).replace(/\\/g, "").replace(/\(/g, "[").replace(/\)/g, "]");
+    const line = "BT /F1 11 Tf 50 " + y + " Td (" + safe + ") Tj ET";
+    y -= 18;
+    return line;
+  }).join("\n");
+  const stream = new TextEncoder().encode(content);
+  const objs = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    null, // 5: stream, doplní se níž
+  ];
+  const enc = new TextEncoder();
+  let pdf = enc.encode("%PDF-1.4\n");
+  const offsets = [];
+  const concat = (a, b) => { const o = new Uint8Array(a.length + b.length); o.set(a, 0); o.set(b, a.length); return o; };
+  for (let i = 0; i < objs.length; i++) {
+    offsets.push(pdf.length);
+    let body;
+    if (i === 4) {
+      const head = enc.encode("<< /Length " + stream.length + " >>\nstream\n");
+      const tail = enc.encode("\nendstream");
+      body = concat(concat(head, stream), tail);
+    } else body = enc.encode(objs[i]);
+    pdf = concat(concat(pdf, enc.encode((i + 1) + " 0 obj\n")), concat(body, enc.encode("\nendobj\n")));
+  }
+  const xrefPos = pdf.length;
+  let xref = "xref\n0 6\n0000000000 65535 f \n";
+  for (const off of offsets) xref += String(off).padStart(10, "0") + " 00000 n \n";
+  xref += "trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n" + xrefPos + "\n%%EOF\n";
+  pdf = concat(pdf, enc.encode(xref));
+  stahnout(new Blob([pdf], { type: "application/pdf" }), "mzi-prehled.pdf");
+}
+
+function stahnout(blob, nazev) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = nazev; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+/* --- UI --- */
+$("cmziSeznam").innerHTML = CMZI.map((d) => "<li>" + d.nazev + " – " + d.stav + "</li>").join("");
+
+/* --- Vlastní zdroje (odkazy) --- */
+function ulozitZdroje() {
+  try { localStorage.setItem("mzi-pwa-zdroje", JSON.stringify(state.zdroje)); } catch (e) { /* neblokuje běh */ }
+}
+function renderZdroje() {
+  const ul = $("zdrojeSeznam");
+  ul.innerHTML = "";
+  state.zdroje.forEach((z, i) => {
+    const li = document.createElement("li");
+    const a = document.createElement("a");
+    a.href = z.url; a.textContent = z.nazev || z.url; a.target = "_blank"; a.rel = "noopener";
+    li.appendChild(a);
+    const btn = document.createElement("button");
+    btn.type = "button"; btn.textContent = "Odebrat"; btn.className = "secondary";
+    btn.style.cssText = "width:auto;padding:.3rem .7rem;margin:.3rem 0 .3rem .6rem;";
+    btn.onclick = () => { state.zdroje.splice(i, 1); ulozitZdroje(); renderZdroje(); };
+    li.appendChild(btn);
+    ul.appendChild(li);
+  });
+}
+function nactiZdroje() {
+  try {
+    const raw = localStorage.getItem("mzi-pwa-zdroje");
+    const arr = raw ? JSON.parse(raw) : [];
+    if (Array.isArray(arr)) state.zdroje = arr.filter((z) => z && typeof z.url === "string");
+  } catch (e) { state.zdroje = []; }
+  renderZdroje();
+}
+nactiZdroje();
+
+$("pridatZdrojBtn").onclick = () => {
+  const urlRaw = $("zdrojUrl").value.trim();
+  const nazev = $("zdrojNazev").value.trim();
+  if (!urlRaw) { alert("Vlož nejdřív odkaz."); return; }
+  let url;
+  try {
+    url = new URL(urlRaw);
+    if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("jen http/https");
+  } catch (e) {
+    setStav("Chyba: odkaz není platná adresa (musí začínat https:// nebo http://).");
+    return;
+  }
+  if (state.zdroje.some((z) => z.url === url.href)) { setStav("Tento odkaz už ve zdrojích je."); return; }
+  state.zdroje.push({ url: url.href, nazev });
+  ulozitZdroje(); renderZdroje();
+  $("zdrojUrl").value = ""; $("zdrojNazev").value = "";
+  setStav("Zdroj přidán: " + (nazev || url.href));
+};
+
+$("nahratBtn").onclick = async () => {
+  const f = $("soubor").files[0];
+  if (!f) { alert("Vyber nejdřív soubor."); return; }
+  try {
+    validateSoubor(f.name);
+    setStav("Čtu soubor " + f.name + "…");
+    const text = await extractText(f);
+    state.project = { nazev: f.name, id: Date.now().toString(36) };
+    state.text = text || "";
+    if (!text) setStav("Nahráno: " + f.name + "\nPoznámka: text se nepodařilo vytáhnout (u PDF je potřeba internet pro pdf.js, u DOCX moderní prohlížeč). Soubor je uložený, výstup půjde vygenerovat.");
+    else setStav("Nahráno: " + f.name + "\nVytěžený text: " + text.length + " znaků.");
+    $("generovatBtn").disabled = false;
+    ulozitDoPameti();
+  } catch (e) { setStav("Chyba: " + e.message); }
+};
+
+$("generovatBtn").onclick = async () => {
+  try {
+    const pozadavek = validatePozadavek($("pozadavek").value);
+    if (!state.project) throw new Error("Nejdřív nahraj projekt.");
+    setStav("Generuju DOCX a PDF…");
+    generujDocx(state.project.nazev, pozadavek);
+    generujPdf(state.project.nazev, pozadavek);
+    ulozitDoPameti();
+    $("vysledek").innerHTML = "<p><strong>Hotovo – prázdný přehled (Fáze 1).</strong> DOCX i PDF se stáhly. Podmínky zatím prázdné – to je Fáze 2.</p>";
+    setStav("Hotovo: " + state.project.nazev);
+  } catch (e) { setStav("Chyba: " + e.message); }
+};
+
+$("tiskBtn").onclick = () => {
+  if (!state.project) { alert("Nejdřív nahraj projekt."); return; }
+  window.print();
+};
+
+/* --- Offline stav a instalace --- */
+function obnovOffline() {
+  $("offlineStav").textContent = navigator.onLine ? "Online." : "Offline – aplikace běží z cache.";
+}
+window.addEventListener("online", obnovOffline);
+window.addEventListener("offline", obnovOffline);
+obnovOffline();
+
+let deferredPrompt = null;
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  deferredPrompt = e;
+  $("installBox").style.display = "block";
+});
+$("installBtn").onclick = async () => {
+  if (deferredPrompt) {
+    deferredPrompt.prompt();
+    await deferredPrompt.userChoice;
+    deferredPrompt = null;
+  } else {
+    alert("Na iPhonu: Sdílet → Přidat na plochu. Na Androidu: menu prohlížeče → Instalovat aplikaci.");
+  }
+};
+// Na iOS beforeinstallprompt neexistuje – ukázat návod vždy, když není standalone.
+if (window.navigator.standalone === false || (window.matchMedia && !window.matchMedia("(display-mode: standalone)").matches)) {
+  const jeIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  if (jeIOS) $("installBox").style.display = "block";
+}
+
+/* --- Service worker --- */
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js").catch((e) => {
+      setStav("Service worker se nezaregistroval (pro instalaci je potřeba HTTPS nebo localhost): " + e.message);
+    });
+  });
+}
+</script>
+</body>
+</html>

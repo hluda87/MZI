@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Běhová data – negenerují se do repozitáře (jen vzorová data ano)
+data/uploads/*
+!data/uploads/.gitkeep
+data/outputs/*
+!data/outputs/.gitkeep
+data/projects.json
+
+# Lokální nastavení
+.DS_Store

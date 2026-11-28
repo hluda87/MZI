@@ -78,21 +78,39 @@
 <div id="stav">Zatím nic nenahráno.</div>
 <div id="vysledek"></div>
 
+<h2>Historie vygenerovaných přehledů</h2>
+<ul id="historieSeznam"></ul>
+
 <h2>Znalostní báze CMZI</h2>
-<p class="muted">Městský standard je stažený (Fáze 2), ostatní dokumenty zatím jen v seznamu. Stažení souborů je Fáze 3.</p>
+<p class="muted">4 zdroje stažené (Fáze 3), podmínky se vytahují samy. Metodika tvorby pěstebních cílů se jako stažitelné PDF nepodařilo dohledat.</p>
 <ul id="cmziSeznam"></ul>
 
 <h2>Jak to funguje</h2>
-<p class="muted">Fáze 2: aplikace sama vytahuje technické podmínky z textu Městského standardu (IPR 2022) – normativní věty s citací (kapitola + strana PDF) – a přiřazuje je k požadavku podle sdílených slov (požadavek + text projektu). U každé podmínky je vidět, která slova sedla. Kolize se hlídají proti startovnímu seznamu (ochranná pásma sítí, kořenový prostor, vsakování, ochrana při stavebních pracích). DOCX i PDF se generují přímo v telefonu, bez serveru a bez externích knihoven.</p>
+<p class="muted">Fáze 3: aplikace sama vytahuje technické podmínky ze 4 zdrojů (Městský standard, Plnění funkcí stromu, Manuál kvality výpěstků, Standardy HDV) – normativní věty s citací (dokument + kapitola + strana PDF) – a přiřazuje je k požadavku podle sdílených slov (požadavek + text projektu). U každé podmínky je vidět, která slova sedla. Kolize se hlídají proti startovnímu seznamu (ochranná pásma sítí, kořenový prostor, vsakování, ochrana při stavebních pracích). K přehledu se připojí 4 obrázky s volnou licencí (Wikimedia Commons) a vygenerované přehledy se zapisují do historie. DOCX i PDF se generují přímo v telefonu, bez serveru a bez externích knihoven.</p>
 
 <script>
 "use strict";
 /* Stejný datový model a validace jako Python verze v ../src/logic/ */
 const CMZI = [
-  { nazev: "Městský standard plánování, výsadby a péče o uliční stromořadí jako významného prvku modrozelené infrastruktury pro adaptaci na změnu klimatu", stav: "staženo – Fáze 2 (text standardu je součástí aplikace, podmínky se vytahují samy)" },
-  { nazev: "Metodika tvorby pěstebních cílů uličních stromořadí hl. m. Prahy", stav: "zatím nestaženo – Fáze 3" },
-  { nazev: "Plnění očekávaných funkcí stromu uličního stromořadí", stav: "zatím nestaženo – Fáze 3" },
-  { nazev: "Manuál kvality školkařských výpěstků vysazovaných do uličních stromořadí hl. m. Prahy", stav: "zatím nestaženo – Fáze 3" },
+  { nazev: "Městský standard plánování, výsadby a péče o uliční stromořadí jako významného prvku modrozelené infrastruktury pro adaptaci na změnu klimatu", stav: "staženo – Fáze 2 (143 podmínek)" },
+  { nazev: "Metodika tvorby pěstebních cílů uličních stromořadí hl. m. Prahy", stav: "nenalezena – Fáze 3 (přímý odkaz na stažitelné PDF se nepodařilo dohledat)" },
+  { nazev: "Plnění očekávaných funkcí stromu uličního stromořadí", stav: "staženo – Fáze 3 (17 podmínek)" },
+  { nazev: "Manuál kvality školkařských výpěstků vysazovaných do uličních stromořadí hl. m. Prahy", stav: "staženo – Fáze 3 (66 podmínek)" },
+  { nazev: "Standardy hospodaření se srážkovými vodami na území hl. m. Prahy", stav: "staženo – Fáze 3 (188 podmínek)" },
+];
+/* Zdroje podmínek (Fáze 3): texty se načítají za běhu přes fetch. */
+const ZDROJE_TEXTU = [
+  { soubor: "standard.txt", nazev: "Městský standard (IPR 2022)" },
+  { soubor: "funkce.txt", nazev: "Plnění očekávaných funkcí stromu (MHMP 2025)" },
+  { soubor: "manual.txt", nazev: "Manuál kvality školkařských výpěstků (TSK 2023)" },
+  { soubor: "hdv.txt", nazev: "Standardy hospodaření se srážkovými vodami (Praha 2022)" },
+];
+/* Obrázky s volnou licencí (Wikimedia Commons) – evidence v data/cmzi/obrazky.json. */
+const OBRAZKY = [
+  { soubor: "images/vysadba-stromu.jpg", popisek: "Výsadba stromu", licence: "CC BY 4.0", autor: "Abike25", zdroj: "https://commons.wikimedia.org/wiki/File:Tree_planting_kaduna.jpg" },
+  { soubor: "images/destova-zahrada.jpg", popisek: "Dešťová zahrada", licence: "Public domain", autor: "USEPA Environmental-Protection-Agency", zdroj: "https://commons.wikimedia.org/wiki/File:Rain_Garden_(15455930908).jpg" },
+  { soubor: "images/propustna-dlazba.jpg", popisek: "Propustná dlažba", licence: "Public domain", autor: "USEPA Environmental-Protection-Agency", zdroj: "https://commons.wikimedia.org/wiki/File:Permeable_Pavement_(15456488240).jpg" },
+  { soubor: "images/vsakovaci-pruleh.jpg", popisek: "Vsakovací průleh (bioswale)", licence: "CC BY 2.0", autor: "Eric Fischer", zdroj: "https://commons.wikimedia.org/wiki/File:Bioswale_(38067590806).jpg" },
 ];
 const POVOLENE = [".pdf", ".docx", ".txt"];
 const MAX_POZADEK = 2000;
@@ -134,8 +152,9 @@ function ulozitDoPameti() {
   } catch (e) { /* localStorage nemusí být dostupný – neblokuje běh */ }
 }
 
-/* --- Fáze 2: podmínky ze standardu (stejná logika jako src/logic/podminky.py) ---
-   Aplikace SAMA vytahuje podmínky z textu Městského standardu (IPR 2022):
+/* --- Fáze 2 + 3: podmínky ze zdrojů (stejná logika jako src/logic/podminky.py) ---
+   Aplikace SAMA vytahuje podmínky z textů zdrojů (Městský standard,
+   Plnění funkcí stromu, Manuál kvality výpěstků, Standardy HDV):
    rozdělí text na kapitoly, najde normativní věty (musí, nesmí, je nutné…),
    každou doslovně, s citací (dokument + kapitola + strana PDF). Nic se
    nevymýšlí. Přiřazení k požadavku: kmeny slov (první 4 znaky), stop-slova,
@@ -336,10 +355,116 @@ function rozdelVety(odstavec) {
   }
   return vety;
 }
-function vytahniPodminky(textStandardu) {
+const CISLOVANY_NADPIS_RE = /^\s*(\d+(?:\.\d+){0,3})\.?\s+(\S.{2,90})$/;
+const HOLY_CISLO_RE = /^\s*(\d+\.\d+(?:\.\d+){0,2})\.?\s*$/;
+/* Obecný náhradní postup pro dokumenty bez písmenných kódů (HDV,
+   manuál) – stejná logika jako rozdel_na_kapitoly_obecne v Pythonu. */
+function rozdelNaKapitolyObecne(text) {
+  const parts = text.split("\f");
+  let tocIdx = null;
+  for (let i = 0; i < parts.length; i++) {
+    const prvni = parts[i].split("\n").filter((ln) => ln.trim()).slice(0, 3).map((ln) => ln.trim().toLowerCase());
+    if (prvni.includes("obsah")) { tocIdx = i; break; }
+  }
+  if (tocIdx === null) return [];
+  const nazvy = [];
+  const videne = new Set();
+  let j = tocIdx;
+  while (j < parts.length) {
+    const radky = parts[j].split("\n");
+    if (radky.some((ln) => ln.length > 120)) break;
+    if (radky.some((ln) => ln.trim() && /[.!?]$/.test(ln.trim()))) break; // tělo, ne obsah
+    for (const ln of radky) {
+      const s = ln.trim();
+      if (!s || s.toLowerCase() === "obsah") continue;
+      if (/^\d+$/.test(s)) continue; // číslo strany v obsahu
+      if (s.length > 100) continue;
+      const m = CISLOVANY_NADPIS_RE.exec(s);
+      const nazev = m ? m[2].trim() : s;
+      if (nazev.length < 3) continue;
+      const klic = normalizuj(nazev);
+      if (!videne.has(klic)) { videne.add(klic); nazvy.push([klic, nazev]); }
+    }
+    j++;
+  }
+  if (!nazvy.length) return [];
+  const mapa = {};
+  for (const [klic, nazev] of nazvy) mapa[klic] = nazev;
+  const kapitoly = {};
+  const poradi = [];
+  let aktualni = null;
+  const prepni = (klic, kod, nazev) => {
+    if (!kapitoly[klic]) {
+      kapitoly[klic] = { kod, nazev, bloky: [] };
+      poradi.push(klic);
+    }
+    aktualni = kapitoly[klic];
+  };
+  for (let i = j; i < parts.length; i++) {
+    const strana = i + 1;
+    const radky = parts[i].split("\n");
+    let k = 0;
+    while (k < radky.length) {
+      const ln = radky[k];
+      const s = ln.trim();
+      if (!s) { k++; continue; }
+      // (a) řádek přesně rovný názvu z obsahu
+      const klic = normalizuj(s);
+      if (klic in mapa && s.length <= 100) {
+        prepni(klic, "", mapa[klic]);
+        k++;
+        continue;
+      }
+      // (b) číslovaný nadpis "3.2 Název"
+      const m = CISLOVANY_NADPIS_RE.exec(ln);
+      if (m) {
+        const nazev = m[2].trim();
+        if (nazev && /^[A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ]/.test(nazev)
+            && !/[.!?…:;]$/.test(nazev) && !NORM_RE.test(normalizuj(nazev))) {
+          let dalsi = "";
+          for (let t = k + 1; t < radky.length; t++) {
+            if (radky[t].trim()) { dalsi = radky[t].trim(); break; }
+          }
+          if (!dalsi || !/^[a-záčďéěíňóřšťúůýž]/.test(dalsi)) {
+            prepni(m[1], m[1], nazev);
+            k++;
+            continue;
+          }
+        }
+      }
+      // (c) holý číslovaný kód + název na dalším řádku
+      const hm = HOLY_CISLO_RE.exec(ln);
+      if (hm && k + 1 < radky.length) {
+        const dalsi = radky[k + 1].trim();
+        if (dalsi && dalsi.length < 60 && /^[A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ]/.test(dalsi)
+            && !/[.!?;:]$/.test(dalsi) && !NORM_RE.test(normalizuj(dalsi))) {
+          const kod = hm[1];
+          prepni(kod, kod, dalsi);
+          k += 2;
+          continue;
+        }
+      }
+      if (aktualni) aktualni.bloky.push([strana, ln]);
+      k++;
+    }
+  }
+  return poradi.map((k) => kapitoly[k]);
+}
+function vytahniPodminky(textStandardu, zdrojDokument) {
+  zdrojDokument = zdrojDokument || ZDROJ_DOKUMENT;
+  let kapitoly = rozdelNaKapitoly(textStandardu);
+  if (!kapitoly.length) kapitoly = rozdelNaKapitolyObecne(textStandardu);
+  if (!kapitoly.length) {
+    const bloky = [];
+    textStandardu.split("\f").forEach((p, i) => {
+      for (const ln of p.split("\n")) bloky.push([i + 1, ln]);
+    });
+    kapitoly = [{ kod: "", nazev: "Celý dokument", bloky }];
+  }
   const podminky = [];
   const videne = new Set();
-  for (const kap of rozdelNaKapitoly(textStandardu)) {
+  for (const kap of kapitoly) {
+    const nazevKap = (kap.kod + " " + kap.nazev).trim();
     for (const [strana, odst] of spojOdstavce(kap.bloky)) {
       for (let v of rozdelVety(odst)) {
         v = v.replace(/[\s•]+$/, "");
@@ -352,9 +477,9 @@ function vytahniPodminky(textStandardu) {
         videne.add(klic);
         podminky.push({
           text: v,
-          kapitola: kap.kod + " " + kap.nazev,
+          kapitola: nazevKap,
           strana,
-          zdrojDokument: ZDROJ_DOKUMENT,
+          zdrojDokument,
           skore: 0,
           shodaSlova: [],
         });
@@ -362,6 +487,64 @@ function vytahniPodminky(textStandardu) {
     }
   }
   return podminky;
+}
+function vytahniPodminkyZeZdroju(zdroje) {
+  const vsechny = [];
+  const videne = new Set();
+  for (const { nazev, text } of zdroje) {
+    if (!text) continue;
+    for (const p of vytahniPodminky(text, nazev)) {
+      const klic = normalizuj(p.text).replace(/[^a-z0-9]/g, "");
+      if (videne.has(klic)) continue;
+      videne.add(klic);
+      vsechny.push(p);
+    }
+  }
+  return vsechny;
+}
+let zdrojeCache = null;
+async function nactiZdrojeTextu() {
+  if (zdrojeCache) return zdrojeCache;
+  const zdroje = [];
+  for (const z of ZDROJE_TEXTU) {
+    try {
+      const r = await fetch("./" + z.soubor);
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      zdroje.push({ nazev: z.nazev, text: await r.text() });
+    } catch (e) {
+      // Chybějící zdroj se přeskočí – aplikace běží s ostatními.
+    }
+  }
+  if (!zdroje.length) throw new Error("Nepodařilo se načíst žádný zdroj podmínek.");
+  zdrojeCache = zdroje;
+  return zdroje;
+}
+function jpegRozmery(data) {
+  let i = 2;
+  while (i < data.length - 1) {
+    if (data[i] !== 0xff) { i++; continue; }
+    const marker = data[i + 1];
+    if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2) {
+      return { sirka: (data[i + 7] << 8) | data[i + 8], vyska: (data[i + 5] << 8) | data[i + 6] };
+    }
+    if (marker === 0xd8 || marker === 0xd9 || (marker >= 0xd0 && marker <= 0xd7)) { i += 2; continue; }
+    const delka = (data[i + 2] << 8) | data[i + 3];
+    i += 2 + delka;
+  }
+  throw new Error("Rozměry JPEG se nepodařilo zjistit.");
+}
+async function nactiObrazky() {
+  const out = [];
+  for (const o of OBRAZKY) {
+    try {
+      const r = await fetch("./" + o.soubor);
+      if (!r.ok) continue;
+      const data = new Uint8Array(await r.arrayBuffer());
+      const { sirka, vyska } = jpegRozmery(data);
+      out.push({ ...o, data, sirka, vyska });
+    } catch (e) { /* obrázek se přeskočí */ }
+  }
+  return out;
 }
 function priradPodminky(podminky, pozadavek, textProjektu, prah, limit) {
   prah = prah === undefined ? PRAH : prah;
@@ -438,15 +621,6 @@ function hlavniTemata(prirazene, pocet) {
   for (const p of prirazene) c[p.kapitola] = (c[p.kapitola] || 0) + 1;
   return Object.keys(c).sort((a, b) => c[b] - c[a]).slice(0, pocet);
 }
-let standardCache = null;
-async function nactiStandard() {
-  if (standardCache) return standardCache;
-  const r = await fetch("./standard.txt");
-  if (!r.ok) throw new Error("Text standardu se nepodařilo načíst (standard.txt).");
-  standardCache = await r.text();
-  return standardCache;
-}
-
 /* --- Extrakce textu --- */
 function nacistSkript(src, timeoutMs) {
   return new Promise((resolve, reject) => {
@@ -605,9 +779,18 @@ function zdrojText(p) {
   if (p.strana) zdroj += ", str. " + p.strana;
   return zdroj;
 }
-function docxXml(projektNazev, pozadavek, podminky, kolize, celkemPodminek) {
+function popisekObrazku(o) {
+  const casti = [o.popisek];
+  if (o.autor) casti.push("Autor: " + o.autor);
+  if (o.licence) casti.push("Licence: " + o.licence);
+  if (o.zdroj) casti.push("Zdroj: " + o.zdroj);
+  return casti.join(" – ");
+}
+function docxXml(projektNazev, pozadavek, podminky, kolize, celkemPodminek, poctyZdroju, obrazky) {
   podminky = podminky || [];
   kolize = kolize || [];
+  poctyZdroju = poctyZdroju || [];
+  obrazky = obrazky || [];
   const p = (t, style) => style
     ? '<w:p><w:pPr><w:pStyle w:val="' + style + '"/></w:pPr><w:r><w:t xml:space="preserve">' + escapeXml(t) + "</w:t></w:r></w:p>"
     : '<w:p><w:r><w:t xml:space="preserve">' + escapeXml(t) + "</w:t></w:r></w:p>";
@@ -622,7 +805,7 @@ function docxXml(projektNazev, pozadavek, podminky, kolize, celkemPodminek) {
   let shrnuti;
   if (podminky.length) {
     shrnuti = "Nalezeno " + podminky.length + " podmínek k požadavku (ze " + celkemPodminek
-      + " vytěžených ze standardu). Hlavní témata: " + hlavniTemata(podminky).join("; ")
+      + " vytěžených ze zdrojů). Hlavní témata: " + hlavniTemata(podminky).join("; ")
       + ". Kolizí nalezeno: " + kolize.length + ".";
   } else {
     shrnuti = "Žádné podmínky se k požadavku nepřiřadily. Zkuste požadavek upřesnit, nebo zkontrolujte, že nahraný projekt obsahuje text.";
@@ -638,12 +821,42 @@ function docxXml(projektNazev, pozadavek, podminky, kolize, celkemPodminek) {
       kolizeXml += p(k.popis);
     }
   }
+  let zdrojeXml = p("CMZI – Metodické dokumenty: https://www.cmzi.cz/metodické-dokumenty");
+  if (poctyZdroju.length) {
+    for (const [nazev, pocet] of poctyZdroju) {
+      zdrojeXml += p(nazev + " (" + pocet + " vytěžených podmínek).");
+    }
+  } else {
+    zdrojeXml += p(ZDROJ_DOKUMENT + " – lokální text standard.txt (" + celkemPodminek + " vytěžených podmínek).");
+  }
+  let obrazkyXml = "";
+  if (!obrazky.length) {
+    obrazkyXml = p("K tomuto přehledu nebyly připojeny žádné obrázky.");
+  } else {
+    obrazky.forEach((o, i) => {
+      const cx = 4320000; // 12 cm v EMU
+      const cy = Math.round(cx * o.vyska / o.sirka);
+      obrazkyXml += '<w:p><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" distT="0" distB="0" distL="0" distR="0">'
+        + '<wp:extent cx="' + cx + '" cy="' + cy + '"/><wp:docPr id="' + (i + 1) + '" name="Obrázek ' + (i + 1) + '"/>'
+        + '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">'
+        + '<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="' + (i + 1) + '" name="image' + (i + 1) + '.jpg"/><pic:cNvPicPr/></pic:nvPicPr>'
+        + '<pic:blipFill><a:blip r:embed="rId' + (i + 2) + '"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>'
+        + '<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="' + cx + '" cy="' + cy + '"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>'
+        + '</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>';
+      obrazkyXml += p(popisekObrazku(o));
+    });
+  }
+  const poznamka = poctyZdroju.length
+    ? "Poznámka: Fáze 3 (PWA) – podmínky vytahuje aplikace sama z textů zdrojů ("
+      + poctyZdroju.map(([n, c]) => n + " (" + c + ")").join("; ")
+      + "). Každá podmínka je doslovná věta ze zdroje, nic se nevymýšlí."
+    : "Poznámka: Fáze 3 (PWA) – podmínky vytahuje aplikace sama z textů zdrojů. Každá podmínka je doslovná věta ze zdroje, nic se nevymýšlí.";
   return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-    + '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
+    + '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>'
     + p("Přehled technických podmínek – MZI", "Title")
     + p("Projekt: " + projektNazev)
     + p("Požadavek: " + pozadavek)
-    + p("Poznámka: Fáze 2 (PWA) – podmínky vytahuje aplikace sama z textu " + ZDROJ_DOKUMENT + " (strany PDF, kapitoly). Každá podmínka je doslovná věta ze standardu, nic se nevymýšlí.")
+    + p(poznamka)
     + p("Shrnutí", "Heading1")
     + p(shrnuti)
     + p("Přehled technických podmínek", "Heading1")
@@ -654,21 +867,28 @@ function docxXml(projektNazev, pozadavek, podminky, kolize, celkemPodminek) {
     + p("Kolize s jinými standardy", "Heading1")
     + kolizeXml
     + p("Zdroje", "Heading1")
-    + p("CMZI – Metodické dokumenty: https://www.cmzi.cz/metodické-dokumenty")
-    + p(ZDROJ_DOKUMENT + " – lokální text standard.txt (" + celkemPodminek + " vytěžených podmínek).")
+    + zdrojeXml
     + zdrojeRadky().map((r) => p(r)).join("")
     + p("Obrázky", "Heading1")
-    + p("Ve Fázi 2 žádné obrázky. Hledání obrázků je Fáze 3.")
+    + obrazkyXml
     + "</w:body></w:document>";
 }
-function generujDocx(projektNazev, pozadavek, podminky, kolize, celkemPodminek) {
+function generujDocx(projektNazev, pozadavek, podminky, kolize, celkemPodminek, poctyZdroju, obrazky) {
+  obrazky = obrazky || [];
   const enc = new TextEncoder();
+  const rels = ['<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>']
+    .concat(obrazky.map((o, i) => '<Relationship Id="rId' + (i + 2) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image' + (i + 1) + '.jpg"/>'))
+    .join("") + "</Relationships>";
   const files = [
-    { name: "[Content_Types].xml", data: enc.encode('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>') },
+    { name: "[Content_Types].xml", data: enc.encode('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>' + (obrazky.length ? '<Default Extension="jpg" ContentType="image/jpeg"/>' : "") + '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>') },
     { name: "_rels/.rels", data: enc.encode('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>') },
-    { name: "word/document.xml", data: enc.encode(docxXml(projektNazev, pozadavek, podminky, kolize, celkemPodminek)) },
+    { name: "word/document.xml", data: enc.encode(docxXml(projektNazev, pozadavek, podminky, kolize, celkemPodminek, poctyZdroju, obrazky)) },
+    { name: "word/_rels/document.xml.rels", data: enc.encode(rels) },
     { name: "word/styles.xml", data: enc.encode('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style><w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:qFormat/><w:rPr><w:b/><w:sz w:val="52"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:qFormat/><w:rPr><w:b/><w:sz w:val="32"/></w:rPr></w:style></w:styles>') },
   ];
+  obrazky.forEach((o, i) => {
+    files.push({ name: "word/media/image" + (i + 1) + ".jpg", data: o.data });
+  });
   const blob = new Blob([zipStore(files)], { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
   stahnout(blob, "mzi-prehled.docx");
 }
@@ -686,9 +906,11 @@ function zalamRadky(text, sirka) {
   if (cur) radky.push(cur);
   return radky.length ? radky : [""];
 }
-function pdfRadky(projektNazev, pozadavek, podminky, kolize, celkemPodminek) {
+function pdfRadky(projektNazev, pozadavek, podminky, kolize, celkemPodminek, poctyZdroju, obrazky) {
   podminky = podminky || [];
   kolize = kolize || [];
+  poctyZdroju = poctyZdroju || [];
+  obrazky = obrazky || [];
   const out = [];
   const pridej = (text) => { for (const r of zalamRadky(text, 90)) out.push(r); };
   out.push("Prehled technickych podminek – MZI");
@@ -696,11 +918,17 @@ function pdfRadky(projektNazev, pozadavek, podminky, kolize, celkemPodminek) {
   pridej("Projekt: " + projektNazev);
   pridej("Pozadavek: " + pozadavek);
   out.push("");
-  pridej("Faze 2 – podminky vytahuje aplikace sama z textu " + ZDROJ_DOKUMENT + " (strany PDF, kapitoly). Kazda podminka je doslovna veta ze standardu, nic se nevymysli.");
+  if (poctyZdroju.length) {
+    pridej("Faze 3 – podminky vytahuje aplikace sama z textu zdroju ("
+      + poctyZdroju.map(([n, c]) => n + " (" + c + ")").join("; ")
+      + "). Kazda podminka je doslovna veta ze zdroje, nic se nevymysli.");
+  } else {
+    pridej("Faze 3 – podminky vytahuje aplikace sama z textu " + ZDROJ_DOKUMENT + " a dalsich zdroju. Kazda podminka je doslovna veta ze zdroje, nic se nevymysli.");
+  }
   out.push("");
   out.push("Shrnuti");
   if (podminky.length) {
-    pridej("Nalezeno " + podminky.length + " podminek k pozadavku (ze " + celkemPodminek + " vytezenych ze standardu). Hlavni temata: " + hlavniTemata(podminky).join("; ") + ". Kolizi nalezeno: " + kolize.length + ".");
+    pridej("Nalezeno " + podminky.length + " podminek k pozadavku (ze " + celkemPodminek + " vytezenych ze zdroju). Hlavni temata: " + hlavniTemata(podminky).join("; ") + ". Kolizi nalezeno: " + kolize.length + ".");
   } else {
     pridej("Zadne podminky se k pozadavku nepriradily. Zkuste pozadavek upresnit, nebo zkontrolujte, ze nahrany projekt obsahuje text.");
   }
@@ -726,17 +954,28 @@ function pdfRadky(projektNazev, pozadavek, podminky, kolize, celkemPodminek) {
   }
   out.push("Zdroje");
   pridej("CMZI – Metodicke dokumenty: https://www.cmzi.cz/metodicke-dokumenty");
-  pridej(ZDROJ_DOKUMENT + " – lokalni text standard.txt (" + celkemPodminek + " vytezenych podminek).");
+  if (poctyZdroju.length) {
+    for (const [nazev, pocet] of poctyZdroju) pridej(nazev + " (" + pocet + " vytezenych podminek).");
+  } else {
+    pridej(ZDROJ_DOKUMENT + " – lokalni text standard.txt (" + celkemPodminek + " vytezenych podminek).");
+  }
   for (const r of zdrojeRadky()) pridej(r);
   out.push("");
   out.push("Obrazky");
-  pridej("Ve Fazi 2 zadne obrazky. Hledani obrazku je Faze 3.");
+  if (!obrazky.length) {
+    pridej("K tomuto prehledu nebyly pripojeny zadne obrazky.");
+  } else {
+    pridej("Obrazky (" + obrazky.length + ") jsou na nasledujicich stranach, kazdy s popiskem a licenci.");
+    for (const o of obrazky) pridej(popisekObrazku(o));
+  }
   return out;
 }
-function generujPdf(projektNazev, pozadavek, podminky, kolize, celkemPodminek) {
+function generujPdf(projektNazev, pozadavek, podminky, kolize, celkemPodminek, poctyZdroju, obrazky) {
   // Helvetica neumí českou diakritiku bez vloženého fontu – PDF je
   // bez diakritiky, DOCX diakritiku má. Vložení fontu je Fáze 4.
-  const radky = pdfRadky(projektNazev, pozadavek, podminky, kolize, celkemPodminek);
+  // Obrázky (JPEG) se vkládají jako XObject, jeden na stránku.
+  obrazky = obrazky || [];
+  const radky = pdfRadky(projektNazev, pozadavek, podminky, kolize, celkemPodminek, poctyZdroju, obrazky);
   const strany = [[]];
   let y = 750;
   for (const r of radky) {
@@ -744,35 +983,52 @@ function generujPdf(projektNazev, pozadavek, podminky, kolize, celkemPodminek) {
     strany[strany.length - 1].push([y, r]);
     y -= 18;
   }
-  const n = strany.length;
   const enc = new TextEncoder();
   const concat = (a, b) => { const o = new Uint8Array(a.length + b.length); o.set(a, 0); o.set(b, a.length); return o; };
-  const objBody = (i) => {
-    if (i === 0) return enc.encode("<< /Type /Catalog /Pages 2 0 R >>");
-    if (i === 1) {
-      const kids = strany.map((_, k) => (4 + 2 * k) + " 0 R").join(" ");
-      return enc.encode("<< /Type /Pages /Kids [" + kids + "] /Count " + n + " >>");
-    }
-    if (i === 2) return enc.encode("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
-    const pageIdx = Math.floor((i - 3) / 2);
-    if ((i - 3) % 2 === 0) {
-      return enc.encode("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents " + (i + 2) + " 0 R >>");
-    }
-    const content = strany[pageIdx].map(([yy, r]) => {
-      const safe = bezDiakritiky(r).replace(/\\/g, "").replace(/\(/g, "[").replace(/\)/g, "]");
-      return "BT /F1 11 Tf 50 " + yy + " Td (" + safe + ") Tj ET";
-    }).join("\n");
+  const bezpecny = (t) => bezDiakritiky(t).replace(/\\/g, "").replace(/\(/g, "[").replace(/\)/g, "]");
+  // Objekty: 1 katalog, 2 stránky, 3 font; pak textové strany
+  // (stránka + obsah); pak pro každý obrázek XObject + stránka + obsah.
+  const objekty = [];
+  objekty.push(enc.encode("<< /Type /Catalog /Pages 2 0 R >>"));
+  objekty.push(null); // 2 = Pages, doplní se po známosti všech stran
+  objekty.push(enc.encode("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"));
+  const cislaStranek = [];
+  for (const strana of strany) {
+    const cisloStranky = objekty.length + 1;
+    cislaStranek.push(cisloStranky);
+    const cisloObsahu = cisloStranky + 1;
+    objekty.push(enc.encode("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents " + cisloObsahu + " 0 R >>"));
+    const content = strana.map(([yy, r]) => "BT /F1 11 Tf 50 " + yy + " Td (" + bezpecny(r) + ") Tj ET").join("\n");
     const stream = enc.encode(content);
-    const head = enc.encode("<< /Length " + stream.length + " >>\nstream\n");
-    const tail = enc.encode("\nendstream");
-    return concat(concat(head, stream), tail);
-  };
-  const totalObjs = 3 + 2 * n;
+    objekty.push(concat(concat(enc.encode("<< /Length " + stream.length + " >>\nstream\n"), stream), enc.encode("\nendstream")));
+  }
+  obrazky.forEach((img, j) => {
+    const cisloImg = objekty.length + 1;
+    const wPt = Math.min(495, 650 * img.sirka / img.vyska);
+    const hPt = wPt * img.vyska / img.sirka;
+    const x = (595 - wPt) / 2;
+    const yImg = 770 - hPt;
+    const cisloStranky = cisloImg + 1;
+    cislaStranek.push(cisloStranky);
+    const cisloObsahu = cisloStranky + 1;
+    const hlavicka = enc.encode("<< /Type /XObject /Subtype /Image /Width " + img.sirka + " /Height " + img.vyska
+      + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " + img.data.length + " >>\nstream\n");
+    objekty.push(concat(concat(hlavicka, img.data), enc.encode("\nendstream")));
+    objekty.push(enc.encode("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> /XObject << /Im" + (j + 1) + " " + cisloImg + " 0 R >> >> /Contents " + cisloObsahu + " 0 R >>"));
+    const popisek = zalamRadky(bezpecny(popisekObrazku(img)), 90).slice(0, 2);
+    const radkyObsahu = popisek.map((r, k) => "BT /F1 11 Tf 50 " + (800 - k * 18) + " Td (" + r + ") Tj ET");
+    radkyObsahu.push("q " + wPt.toFixed(1) + " 0 0 " + hPt.toFixed(1) + " " + x.toFixed(1) + " " + yImg.toFixed(1) + " cm /Im" + (j + 1) + " Do Q");
+    const stream = enc.encode(radkyObsahu.join("\n"));
+    objekty.push(concat(concat(enc.encode("<< /Length " + stream.length + " >>\nstream\n"), stream), enc.encode("\nendstream")));
+  });
+  const kids = cislaStranek.map((c) => c + " 0 R").join(" ");
+  objekty[1] = enc.encode("<< /Type /Pages /Kids [" + kids + "] /Count " + cislaStranek.length + " >>");
+  const totalObjs = objekty.length;
   let pdf = enc.encode("%PDF-1.4\n");
   const offsets = [];
   for (let i = 0; i < totalObjs; i++) {
     offsets.push(pdf.length);
-    pdf = concat(concat(pdf, enc.encode((i + 1) + " 0 obj\n")), concat(objBody(i), enc.encode("\nendobj\n")));
+    pdf = concat(concat(pdf, enc.encode((i + 1) + " 0 obj\n")), concat(objekty[i], enc.encode("\nendobj\n")));
   }
   const xrefPos = pdf.length;
   let xref = "xref\n0 " + (totalObjs + 1) + "\n0000000000 65535 f \n";
@@ -857,21 +1113,65 @@ $("nahratBtn").onclick = async () => {
   } catch (e) { setStav("Chyba: " + e.message); }
 };
 
+/* --- Historie vygenerovaných přehledů (localStorage, jen metadata) --- */
+function nactiHistorii() {
+  try {
+    const raw = localStorage.getItem("mzi-pwa-historie");
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr : [];
+  } catch (e) { return []; }
+}
+function renderHistorii() {
+  const ul = $("historieSeznam");
+  if (!ul) return;
+  const polozky = nactiHistorii().slice().reverse();
+  ul.innerHTML = "";
+  polozky.forEach((h) => {
+    const li = document.createElement("li");
+    li.textContent = h.projekt + " – " + h.pozadavek + " (" + (h.datum || "").slice(0, 10) + "): "
+      + h.podminky + " podmínek, " + h.kolize + " kolizí.";
+    ul.appendChild(li);
+  });
+}
+function ulozHistorii(zaznam) {
+  try {
+    const polozky = nactiHistorii();
+    polozky.push(zaznam);
+    localStorage.setItem("mzi-pwa-historie", JSON.stringify(polozky.slice(-50)));
+  } catch (e) { /* neblokuje běh */ }
+  renderHistorii();
+}
+renderHistorii();
+
 $("generovatBtn").onclick = async () => {
   try {
     const pozadavek = validatePozadavek($("pozadavek").value);
     if (!state.project) throw new Error("Nejdřív nahraj projekt.");
-    setStav("Načítám standard a vytahuju podmínky…");
-    const standardText = await nactiStandard();
-    const podminky = vytahniPodminky(standardText);
+    setStav("Načítám zdroje a vytahuju podmínky…");
+    const zdroje = await nactiZdrojeTextu();
+    const podminky = vytahniPodminkyZeZdroju(zdroje);
+    const poctyZdroju = zdroje.map((z) => [
+      z.nazev,
+      podminky.filter((p) => p.zdrojDokument === z.nazev).length,
+    ]);
     const [top, vse] = priradPodminky(podminky, pozadavek, state.text);
     const kolize = zkontrolujKolize(vse);
-    generujDocx(state.project.nazev, pozadavek, top, kolize, podminky.length);
-    generujPdf(state.project.nazev, pozadavek, top, kolize, podminky.length);
+    const obrazky = await nactiObrazky();
+    generujDocx(state.project.nazev, pozadavek, top, kolize, podminky.length, poctyZdroju, obrazky);
+    generujPdf(state.project.nazev, pozadavek, top, kolize, podminky.length, poctyZdroju, obrazky);
     ulozitDoPameti();
-    $("vysledek").innerHTML = "<p><strong>Hotovo – Fáze 2.</strong> Nalezeno " + top.length
-      + " podmínek (ze " + podminky.length + " vytěžených ze standardu), "
-      + kolize.length + " kolizí. DOCX i PDF se stáhly.</p>";
+    ulozHistorii({
+      projekt: state.project.nazev,
+      pozadavek,
+      datum: new Date().toISOString(),
+      podminky: top.length,
+      kolize: kolize.length,
+    });
+    const podleZdroju = poctyZdroju.map(([n, c]) => n + ": " + c).join("; ");
+    $("vysledek").innerHTML = "<p><strong>Hotovo – Fáze 3.</strong> Nalezeno " + top.length
+      + " podmínek (ze " + podminky.length + " vytěžených ze zdrojů), "
+      + kolize.length + " kolizí. DOCX i PDF se stáhly.</p>"
+      + "<p class=\"muted\">Vytěžené podmínky podle zdrojů: " + podleZdroju + ".</p>";
     setStav("Hotovo: " + state.project.nazev + " – " + top.length + " podmínek, " + kolize.length + " kolizí.");
   } catch (e) { setStav("Chyba: " + e.message); }
 };

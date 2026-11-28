@@ -1,7 +1,8 @@
-"""Fáze 2 – jádro a logika: výtah podmínek ze standardu, přiřazení
+"""Fáze 2 + 3 – jádro a logika: výtah podmínek ze zdrojů, přiřazení
 k požadavku a kolize. Čisté funkce, žádná I/O logika.
 
-Aplikace SAMA vytahuje podmínky z textu Městského standardu (IPR 2022):
+Aplikace SAMA vytahuje podmínky z textů zdrojů (Městský standard,
+Plnění funkcí stromu, Manuál kvality výpěstků, Standardy HDV):
 rozdělí text na kapitoly, najde normativní věty (musí, nesmí, je nutné…),
 každou doslovně, s citací (dokument + kapitola + strana PDF). Nic se
 nevymýšlí. Stejná logika je zrcadlená v JavaScriptu v pwa/index.html.
@@ -27,6 +28,13 @@ VAHA_KAPITOLA = 2
 
 NADPIS = re.compile(r"^\s*([A-D](?:\.\d+){1,4})\s+(.+?)\s*$")
 HOLY_KOD = re.compile(r"^\s*([A-D](?:\.\d+){1,4})\.?\s*$", re.I)
+
+# Obecný nadpis pro dokumenty bez písmenných kódů (HDV, manuál):
+# číslovaný nadpis "3.2 Název" nebo holý číslovaný kód "5.1.1" s názvem
+# na dalším řádku. Názvy kapitol se berou z obsahu (strana s prvním
+# řádkem "obsah"), stejně jako u písmenných kódů.
+CISLOVANY_NADPIS = re.compile(r"^\s*(\d+(?:\.\d+){0,3})\.?\s+(\S.{2,90})$")
+HOLY_CISLO = re.compile(r"^\s*(\d+\.\d+(?:\.\d+){0,2})\.?\s*$")
 
 # Normativní věty – jen silné vzory. Volné "požadav*" se záměrně
 # nepoužívá: v textu standardu se vyskytuje i v popisných větách.
@@ -250,6 +258,117 @@ def rozdel_na_kapitoly(text: str) -> list[dict]:
     return [kapitoly[k] for k in poradi]
 
 
+def rozdel_na_kapitoly_obecne(text: str) -> list[dict]:
+    """Obecný náhradní postup pro dokumenty bez písmenných kódů
+    (Standardy HDV, Manuál kvality výpěstků).
+
+    Názvy kapitol se sbírají z obsahu (strany od prvního řádku "obsah";
+    strana obsahu je ta, jejíž řádky jsou jen názvy a čísla stran –
+    žádný řádek delší než 120 znaků a žádný nekončí větou). V těle se
+    kapitola pozná podle: (a) řádku přesně rovného názvu z obsahu,
+    (b) číslovaného nadpisu "3.2 Název" (jméno nesmí obsahovat
+    normativní sloveso a další řádek nesmí pokračovat malým písmenem,
+    jinak je to číslovaná věta, ne nadpis), (c) holého číslovaného
+    kódu s názvem na dalším řádku. Když se nic nenajde, vrátí [].
+    """
+    parts = text.split("\f")
+    toc_idx = None
+    for i, p in enumerate(parts):
+        prvni = [ln.strip().lower() for ln in p.split("\n") if ln.strip()][:3]
+        if "obsah" in prvni:
+            toc_idx = i
+            break
+    if toc_idx is None:
+        return []
+    nazvy: list[tuple[str, str]] = []
+    videne: set[str] = set()
+    j = toc_idx
+    while j < len(parts):
+        radky = parts[j].split("\n")
+        if any(len(ln) > 120 for ln in radky):
+            break
+        if any(ln.strip() and re.search(r"[.!?]$", ln.strip()) for ln in radky):
+            break  # tělo, ne obsah
+        for ln in radky:
+            s = ln.strip()
+            if not s or s.lower() == "obsah":
+                continue
+            if re.fullmatch(r"\d+", s):
+                continue  # číslo strany v obsahu
+            if len(s) > 100:
+                continue
+            m = CISLOVANY_NADPIS.match(s)
+            nazev = m.group(2).strip() if m else s
+            if len(nazev) < 3:
+                continue
+            klic = normalizuj(nazev)
+            if klic not in videne:
+                videne.add(klic)
+                nazvy.append((klic, nazev))
+        j += 1
+    if not nazvy:
+        return []
+    mapa = dict(nazvy)
+    kapitoly: dict[str, dict] = {}
+    poradi: list[str] = []
+    aktualni = None
+
+    def prepni(klic: str, kod: str, nazev: str):
+        nonlocal aktualni
+        if klic not in kapitoly:
+            kapitoly[klic] = {"kod": kod, "nazev": nazev, "bloky": []}
+            poradi.append(klic)
+        aktualni = kapitoly[klic]
+
+    for i in range(j, len(parts)):
+        strana = i + 1
+        radky = parts[i].split("\n")
+        k = 0
+        while k < len(radky):
+            ln = radky[k]
+            s = ln.strip()
+            if not s:
+                k += 1
+                continue
+            # (a) řádek přesně rovný názvu z obsahu
+            klic = normalizuj(s)
+            if klic in mapa and len(s) <= 100:
+                prepni(klic, "", mapa[klic])
+                k += 1
+                continue
+            # (b) číslovaný nadpis "3.2 Název"
+            m = CISLOVANY_NADPIS.match(ln)
+            if m:
+                nazev = m.group(2).strip()
+                if (nazev and nazev[0].isupper()
+                        and not re.search(r"[.!?…:;]$", nazev)
+                        and not NORM_RE.search(normalizuj(nazev))):
+                    dalsi = ""
+                    for t in radky[k + 1:]:
+                        if t.strip():
+                            dalsi = t.strip()
+                            break
+                    if not dalsi or not dalsi[0].islower():
+                        prepni(m.group(1), m.group(1), nazev)
+                        k += 1
+                        continue
+            # (c) holý číslovaný kód + název na dalším řádku
+            hm = HOLY_CISLO.match(ln)
+            if hm and k + 1 < len(radky):
+                dalsi = radky[k + 1].strip()
+                if (dalsi and len(dalsi) < 60 and dalsi[0].isupper()
+                        and not re.search(r"[.!?;:]$", dalsi)
+                        and not NORM_RE.search(normalizuj(dalsi))):
+                    kod = hm.group(1)
+                    prepni(kod, kod, dalsi)
+                    k += 2
+                    continue
+            if aktualni is not None:
+                aktualni["bloky"].append((strana, ln))
+            k += 1
+    return [kapitoly[x] for x in poradi]
+
+
 def spoj_odstavce(bloky: list) -> list:
     """Z řádků kapitoly složí odstavce (prázdný řádek = předěl).
 
@@ -307,16 +426,33 @@ def rozdel_vety(odstavec: str) -> list[str]:
     return vety
 
 
-def vytahni_podminky(text_standardu: str) -> list[TechnickaPodminka]:
-    """Vytáhne ze standardu všechny normativní věty jako podmínky.
+def vytahni_podminky(
+    text_standardu: str,
+    zdroj_dokument: str = ZDROJ_DOKUMENT,
+) -> list[TechnickaPodminka]:
+    """Vytáhne ze zdroje všechny normativní věty jako podmínky.
 
     Každá podmínka je doslovná věta s citací (dokument, kapitola, strana
     PDF). Věty kratší než 25 znaků, delší než 800 znaků, bez koncové
     interpunkce zakončené dvojtečkou / spojkou a duplicity se vynechají.
+    Kapitoly se hledají nejdřív písmennými kódy (Městský standard),
+    pak obecným postupem (HDV, manuál); když se nenajde nic, bere se
+    celý dokument jako jedna kapitola "Celý dokument".
     """
+    kapitoly = rozdel_na_kapitoly(text_standardu)
+    if not kapitoly:
+        kapitoly = rozdel_na_kapitoly_obecne(text_standardu)
+    if not kapitoly:
+        bloky = [
+            (i + 1, ln)
+            for i, p in enumerate(text_standardu.split("\f"))
+            for ln in p.split("\n")
+        ]
+        kapitoly = [{"kod": "", "nazev": "Celý dokument", "bloky": bloky}]
     podminky: list[TechnickaPodminka] = []
     videne: set[str] = set()
-    for kap in rozdel_na_kapitoly(text_standardu):
+    for kap in kapitoly:
+        nazev_kap = f"{kap['kod']} {kap['nazev']}".strip()
         for strana, odst in spoj_odstavce(kap["bloky"]):
             for v in rozdel_vety(odst):
                 v = re.sub(r"[\s•]+$", "", v)
@@ -333,13 +469,35 @@ def vytahni_podminky(text_standardu: str) -> list[TechnickaPodminka]:
                     continue
                 videne.add(klic)
                 podminky.append(TechnickaPodminka(
-                    nazev=f"{kap['kod']} {kap['nazev']}",
+                    nazev=nazev_kap,
                     text=v,
-                    zdroj_dokument=ZDROJ_DOKUMENT,
+                    zdroj_dokument=zdroj_dokument,
                     zdroj_strana=strana,
-                    kapitola=f"{kap['kod']} {kap['nazev']}",
+                    kapitola=nazev_kap,
                 ))
     return podminky
+
+
+def vytahni_podminky_ze_zdroju(
+    zdroje: list[tuple[str, str]],
+) -> list[TechnickaPodminka]:
+    """Vytáhne podmínky ze všech zdrojů najednou.
+
+    zdroje = [(název dokumentu, text), …]. Stejná věta ve více zdrojích
+    se vytáhne jen jednou (první zdroj vítězí).
+    """
+    vsechny: list[TechnickaPodminka] = []
+    videne: set[str] = set()
+    for nazev, text in zdroje:
+        if not text:
+            continue
+        for p in vytahni_podminky(text, zdroj_dokument=nazev):
+            klic = re.sub(r"\W+", "", p.text.lower())
+            if klic in videne:
+                continue
+            videne.add(klic)
+            vsechny.append(p)
+    return vsechny
 
 
 def _idf(podminky: list[TechnickaPodminka]):

@@ -1,0 +1,43 @@
+[
+  {
+    "soubor": "pwa/images/vysadba-stromu.jpg",
+    "popisek": "Výsadba stromu",
+    "zdroj": "Wikimedia Commons",
+    "nazev_souboru": "File:Tree planting kaduna.jpg",
+    "licence": "CC BY 4.0",
+    "autor": "Abike25",
+    "url_souboru": "https://upload.wikimedia.org/wikipedia/commons/c/c3/Tree_planting_kaduna.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+    "stranka_zdroje": "https://commons.wikimedia.org/wiki/File:Tree_planting_kaduna.jpg"
+  },
+  {
+    "soubor": "pwa/images/destova-zahrada.jpg",
+    "popisek": "Dešťová zahrada",
+    "zdroj": "Wikimedia Commons",
+    "nazev_souboru": "File:Rain Garden (15455930908).jpg",
+    "licence": "Public domain",
+    "autor": "USEPA Environmental-Protection-Agency",
+    "url_souboru": "https://upload.wikimedia.org/wikipedia/commons/5/5c/Rain_Garden_%2815455930908%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+    "stranka_zdroje": "https://commons.wikimedia.org/wiki/File:Rain_Garden_(15455930908).jpg"
+  },
+  {
+    "soubor": "pwa/images/propustna-dlazba.jpg",
+    "popisek": "Propustná dlažba",
+    "zdroj": "Wikimedia Commons",
+    "nazev_souboru": "File:Permeable Pavement (15456488240).jpg",
+    "licence": "Public domain",
+    "autor": "USEPA Environmental-Protection-Agency",
+    "url_souboru": "https://upload.wikimedia.org/wikipedia/commons/b/bf/Permeable_Pavement_%2815456488240%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+    "stranka_zdroje": "https://commons.wikimedia.org/wiki/File:Permeable_Pavement_(15456488240).jpg"
+  },
+  {
+    "soubor": "pwa/images/vsakovaci-pruleh.jpg",
+    "popisek": "Vsakovací průleh (bioswale)",
+    "zdroj": "Wikimedia Commons",
+    "nazev_souboru": "File:Bioswale (38067590806).jpg",
+    "licence": "CC BY 2.0",
+    "autor": "Eric Fischer",
+    "url_souboru": "https://upload.wikimedia.org/wikipedia/commons/3/36/Bioswale_%2838067590806%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+    "stranka_zdroje": "https://commons.wikimedia.org/wiki/File:Bioswale_(38067590806).jpg",
+    "poznamka": "Místní soubor je náhled z Wikimedia (1280 px) přeuložený do standardního JFIF JPEG (python-docx nečte JPEG bez APP0 segmentu); obsah obrázku nezměněn."
+  }
+]

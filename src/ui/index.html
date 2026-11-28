@@ -16,7 +16,7 @@ button:disabled { opacity: .5; }
 </head>
 <body>
 <h1>MZI – Přehled technických podmínek</h1>
-<p class="muted">Fáze 1 – kostra. Lokálně, bez cloudu. Výstup: DOCX + PDF.</p>
+<p class="muted">Fáze 3 – podmínky ze 4 zdrojů, obrázky, historie přehledů. Lokálně, bez cloudu. Výstup: DOCX + PDF.</p>
 
 <label for="soubor">1. Nahraj projekt (PDF, DOCX nebo TXT)</label>
 <input type="file" id="soubor" accept=".pdf,.docx,.txt">
@@ -32,8 +32,13 @@ button:disabled { opacity: .5; }
 
 <div id="znalosti">
   <h2>Znalostní báze CMZI</h2>
-  <p class="muted">Zatím jen seznam dokumentů. Stažení souborů je Fáze 3.</p>
+  <p class="muted">4 zdroje stažené, podmínky se vytahují samy (Fáze 3). Metodika tvorby pěstebních cílů se jako PDF nepodařilo dohledat.</p>
   <ul id="cmziSeznam"></ul>
+</div>
+
+<div id="historie">
+  <h2>Historie vygenerovaných přehledů</h2>
+  <ul id="historieSeznam"></ul>
 </div>
 
 <script>
@@ -52,6 +57,20 @@ async function nactiZnalosti() {
   });
 }
 nactiZnalosti();
+
+async function nactiHistorii() {
+  const r = await fetch("/api/historie");
+  const data = await r.json();
+  const ul = document.getElementById("historieSeznam");
+  ul.innerHTML = "";
+  data.slice().reverse().forEach(h => {
+    const li = document.createElement("li");
+    li.textContent = h.projekt + " – " + h.pozadavek + " (" + (h.datum || "").slice(0, 10) + "): "
+      + h.podminky + " podmínek, " + h.kolize + " kolizí.";
+    ul.appendChild(li);
+  });
+}
+nactiHistorii();
 
 document.getElementById("nahratBtn").onclick = async () => {
   const f = document.getElementById("soubor").files[0];
@@ -76,11 +95,16 @@ document.getElementById("generovatBtn").onclick = async () => {
   });
   const data = await r.json();
   if (!r.ok) { alert(data.chyba || "Generování selhalo."); return; }
+  const podleZdroju = Object.entries(data.podminky_podle_zdroje || {})
+    .map(([k, v]) => k + ": " + v).join("; ");
   document.getElementById("vysledek").innerHTML =
-    "<h2>Hotovo – prázdný přehled (Fáze 1)</h2>" +
+    "<h2>Hotovo – Fáze 3</h2>" +
+    "<p>Nalezeno " + data.podminky_prirazeno + " podmínek (ze " + data.podminky_celkem
+    + " vytěžených), " + data.kolize + " kolizí.</p>" +
+    "<p class='muted'>Podle zdrojů: " + podleZdroju + ".</p>" +
     "<p><a href='" + data.docx_url + "'>Stáhnout DOCX</a></p>" +
-    "<p><a href='" + data.pdf_url + "'>Stáhnout PDF</a></p>" +
-    "<p class='muted'>Podmínky zatím prázdné – to je Fáze 2.</p>";
+    "<p><a href='" + data.pdf_url + "'>Stáhnout PDF</a></p>";
+  nactiHistorii();
 };
 </script>
 </body>

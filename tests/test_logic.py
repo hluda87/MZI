@@ -1,14 +1,25 @@
-"""Unit testy pro src/logic/ – Fáze 1 + Fáze 2 (podmínky, kolize)."""
+"""Unit testy pro src/logic/ – Fáze 1 + Fáze 2 (podmínky, kolize)
++ Fáze 3 (obecný splitter, více zdrojů, PDF extrakce, obrázky, historie)."""
+import os
+import tempfile
 import unittest
+from pathlib import Path
 
 from src.logic.models import Project, Pozadavek, TechnickaPodminka
 from src.logic.podminky import (
     prirad_podminky,
+    rozdel_na_kapitoly_obecne,
     tokenizuj,
     vytahni_podminky,
+    vytahni_podminky_ze_zdroju,
     zkontroluj_kolize,
 )
 from src.logic.validation import validate_pozadavek, validate_project_file
+from src.services import storage
+from src.services.export_docx import export_docx
+from src.services.export_pdf import _export_pdf_fallback
+from src.services.knowledge_base import nacti_obrazky
+from src.services.text_extract import extract_text
 
 # Vzorový text standardu: titul, obsah (TOC), kapitoly s holými kódy
 # i s názvem v řádku, normativní i popisné věty.
@@ -29,6 +40,47 @@ Kontrola kvality výsadbového materiálu je povinným krokem. Při výsadbě ne
 C.1.2
 Požadavky na výsadbu stromů
 Stromy je nutné vysázet okamžitě po transportu. Hloubka výsadby stromu musí být v rovině s terénem. Tento odstavec je jen popisný text bez normativního slovesa a nemá se vytáhnout.
+"""
+
+# Vzor ve stylu HDV: obsah bez kódů, číslované nadpisy v těle.
+VZOR_HDV = """Standardy hospodaření se srážkovými vodami
+\f
+obsah
+Preambule
+1
+Účel dokumentu
+2
+1 Střechy s retenční vrstvou
+3
+2 Vsakovací zařízení
+5
+\f
+Definice základních pojmů
+\f
+Preambule
+Tento dokument stanovuje zásady. Voda musí být vsakována přednostně na pozemku.
+\f
+1 Střechy s retenční vrstvou
+Střecha s retenční vrstvou musí mít odvodnění dimenzované na návrhový déšť.
+2 Vsakovací zařízení
+Vsakovací zařízení nesmí být umístěno blíže než 2 m od základů stavby. Tento odstavec je popisný.
+"""
+
+# Vzor ve stylu manuálu: číslovaná věta nesmí být zaměněna za nadpis.
+VZOR_MANUAL = """Manuál kvality
+\f
+obsah
+Úvod
+6
+1. Obecné parametry
+8
+\f
+Úvod
+Kvalitní materiál je první krok. Výsadbový materiál musí být zdravý.
+\f
+Obecné parametry
+4.2 Koruna nesmí být založena pouze na jednoletých výhonech. Výjimku
+mohou tvořit některé druhy.
 """
 
 
@@ -135,6 +187,148 @@ class TestKolize(unittest.TestCase):
             "ochranná vzdálenost.")
         self.assertEqual(zkontroluj_kolize([a]), [])
         self.assertEqual(zkontroluj_kolize([]), [])
+
+
+class TestObecnySplitter(unittest.TestCase):
+    def test_hdv_vzor_tri_podminky(self):
+        podminky = vytahni_podminky(VZOR_HDV, zdroj_dokument="HDV 2022")
+        self.assertEqual(len(podminky), 3)
+        self.assertEqual(
+            sorted(p.kapitola for p in podminky),
+            ["1 Střechy s retenční vrstvou",
+             "2 Vsakovací zařízení", "Preambule"],
+        )
+        self.assertTrue(all(p.zdroj_dokument == "HDV 2022" for p in podminky))
+        self.assertTrue(any("vsakována" in p.text for p in podminky))
+        self.assertTrue(any("nesmí být umístěno" in p.text for p in podminky))
+
+    def test_manual_cislovana_veta_neni_nadpis(self):
+        podminky = vytahni_podminky(VZOR_MANUAL, zdroj_dokument="Manuál")
+        texty = [p.text for p in podminky]
+        self.assertIn(
+            "4.2 Koruna nesmí být založena pouze na jednoletých výhonech.",
+            texty,
+        )
+        self.assertIn("Výsadbový materiál musí být zdravý.", texty)
+        self.assertEqual(len(podminky), 2)
+        self.assertFalse(any(p.kapitola.startswith("4.2") for p in podminky))
+
+    def test_rozdel_na_kapitoly_obecne_bez_obsahu(self):
+        self.assertEqual(rozdel_na_kapitoly_obecne("Jen text bez obsahu."), [])
+
+    def test_cely_dokument_kdyz_neni_obsah_ani_nadpis(self):
+        podminky = vytahni_podminky(
+            "Stromy musí být vysazovány do prokořenitelného prostoru.",
+            zdroj_dokument="Volný text",
+        )
+        self.assertEqual(len(podminky), 1)
+        self.assertEqual(podminky[0].kapitola, "Celý dokument")
+
+
+class TestViceZdroju(unittest.TestCase):
+    def test_dedup_stejne_vety_ve_dvou_zdrojich(self):
+        veta = "Stromy musí být vysazovány do prokořenitelného prostoru."
+        podminky = vytahni_podminky_ze_zdroju([
+            ("Zdroj A", veta),
+            ("Zdroj B", veta + " Jiná věta musí být také splněna."),
+        ])
+        self.assertEqual(len(podminky), 2)
+        self.assertEqual(podminky[0].zdroj_dokument, "Zdroj A")
+
+    def test_prazdny_zdroj_se_preskoci(self):
+        podminky = vytahni_podminky_ze_zdroju([
+            ("Prázdný", ""),
+            ("Plný", "Stromy musí být vysazovány do prokořenitelného prostoru."),
+        ])
+        self.assertEqual(len(podminky), 1)
+        self.assertEqual(podminky[0].zdroj_dokument, "Plný")
+
+
+class TestExtractPdf(unittest.TestCase):
+    def test_litomerice_pdf_pres_pymupdf(self):
+        cesta = (
+            Path(__file__).resolve().parents[1] / "data" / "uploads"
+            / "Revitalizace-Lodniho-namesti-Litomerice-Sury-2022.pdf"
+        )
+        if not cesta.exists():
+            self.skipTest("testovací PDF není v repozitáři")
+        text = extract_text(cesta)
+        self.assertIn("Litoměřice", text)
+        self.assertIn("\f", text)
+        self.assertEqual(text.count("\f") + 1, 64)
+        self.assertGreater(len(text), 10000)
+
+
+class TestExportyObrazky(unittest.TestCase):
+    def _projekt_pozadavek(self):
+        projekt = Project(nazev="Test")
+        pozadavek = Pozadavek(project_id=projekt.id, text="výsadba")
+        podminky = vytahni_podminky(VZOROVY_STANDARD)
+        top, _ = prirad_podminky(podminky, "Výsadba stromů", "")
+        return projekt, pozadavek, top
+
+    def test_docx_s_obrazky(self):
+        obrazky = nacti_obrazky()
+        self.assertEqual(len(obrazky), 4)
+        projekt, pozadavek, top = self._projekt_pozadavek()
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "test.docx"
+            export_docx(
+                projekt, pozadavek, podminky=top, kolize=[],
+                target=target, celkem_podminek=5,
+                obrazky=obrazky,
+                pocty_zdroju=[("Městský standard (IPR 2022)", 5)],
+            )
+            from docx import Document
+
+            doc = Document(str(target))
+            self.assertEqual(len(doc.inline_shapes), 4)
+            text = "\n".join(p.text for p in doc.paragraphs)
+            self.assertIn("Obrázky", text)
+            self.assertIn("CC BY", text)
+
+    def test_pdf_fallback_s_obrazky(self):
+        obrazky = nacti_obrazky()
+        projekt, pozadavek, top = self._projekt_pozadavek()
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "test.pdf"
+            _export_pdf_fallback(
+                projekt, pozadavek, top, [], 5, target,
+                pocty_zdroju=[("Městský standard (IPR 2022)", 5)],
+                obrazky=obrazky,
+            )
+            data = target.read_bytes()
+            self.assertTrue(data.startswith(b"%PDF-1.4"))
+            self.assertIn(b"DCTDecode", data)
+            self.assertIn(b"/XObject", data)
+            import pymupdf
+
+            doc = pymupdf.open(str(target))
+            self.assertGreaterEqual(doc.page_count, 5)
+            obrazku_celkem = sum(
+                len(stranka.get_images()) for stranka in doc
+            )
+            self.assertEqual(obrazku_celkem, 4)
+            doc.close()
+
+
+class TestHistorie(unittest.TestCase):
+    def test_zapis_a_nacteni(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            puvodni = storage.HISTORIE_FILE
+            storage.HISTORIE_FILE = Path(tmp) / "historie.json"
+            try:
+                storage.pridej_do_historie({
+                    "projekt": "Test", "pozadavek": "výsadba",
+                    "datum": "2026-11-28T00:00:00+00:00",
+                    "podminky": 3, "kolize": 1,
+                })
+                polozky = storage.nacti_historii()
+                self.assertEqual(len(polozky), 1)
+                self.assertEqual(polozky[0]["projekt"], "Test")
+                self.assertEqual(polozky[0]["podminky"], 3)
+            finally:
+                storage.HISTORIE_FILE = puvodni
 
 
 if __name__ == "__main__":

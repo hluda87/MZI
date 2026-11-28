@@ -1,9 +1,11 @@
-"""Export do PDF – stejný obsah jako DOCX (Fáze 2: podmínky, shrnutí, kolize).
+"""Export do PDF – stejný obsah jako DOCX (Fáze 3: podmínky, shrnutí,
+kolize, obrázky).
 
 Primárně přes reportlab, když je nainstalovaný. Když není, použije se
 jednoduchý validní PDF zápis ze stdlib (textové řádky, více stran).
 PDF je bez diakritiky (Helvetica bez vloženého fontu), DOCX diakritiku má.
-Vložení fontu je Fáze 4.
+Vložení fontu je Fáze 4. Obrázky (JPEG) se vkládají jako XObject –
+v obou cestách, jeden obrázek na stránku, s popiskem a licencí.
 """
 from __future__ import annotations
 
@@ -12,6 +14,8 @@ from pathlib import Path
 
 from src.logic.models import Project, Pozadavek
 from src.logic.podminky import ZDROJ_DOKUMENT, hlavni_temata
+from src.services.export_docx import _popisek_obrazku
+from src.services.storage import PROJECT_ROOT
 
 _SIRKA_RADKU = 90  # znaků na řádek (Helvetica 11 na A4 s okraji 50 pt)
 
@@ -30,15 +34,59 @@ def _bez_diakritiky(text: str) -> str:
     return "".join(_NAHRADY.get(c, c) for c in text)
 
 
+def jpeg_rozmery(data: bytes) -> tuple[int, int]:
+    """Rozměry JPEG (šířka, výška) ze SOF markeru, bez externí knihovny."""
+    i = 2
+    while i < len(data) - 1:
+        if data[i] != 0xFF:
+            i += 1
+            continue
+        marker = data[i + 1]
+        if marker in (0xC0, 0xC1, 0xC2):  # SOF0/1/2
+            vyska = int.from_bytes(data[i + 5:i + 7], "big")
+            sirka = int.from_bytes(data[i + 7:i + 9], "big")
+            return sirka, vyska
+        if marker in (0xD8, 0xD9) or 0xD0 <= marker <= 0xD7:
+            i += 2
+            continue
+        delka = int.from_bytes(data[i + 2:i + 4], "big")
+        i += 2 + delka
+    raise ValueError("Rozměry JPEG se nepodařilo zjistit.")
+
+
+def _nacti_obrazky(obrazky: list | None) -> list[dict]:
+    """Z evidence obrázků vrátí jen ty, jejichž soubor existuje,
+    s načtenými bajty a rozměry."""
+    out = []
+    for obrazek in obrazky or []:
+        cesta = PROJECT_ROOT / obrazek.get("soubor", "")
+        if not cesta.exists():
+            continue
+        try:
+            data = cesta.read_bytes()
+            sirka, vyska = jpeg_rozmery(data)
+        except (OSError, ValueError):
+            continue
+        out.append({
+            "cesta": cesta, "data": data, "sirka": sirka, "vyska": vyska,
+            "popisek": _popisek_obrazku(obrazek),
+        })
+    return out
+
+
 def _radky_obsahu(
     project: Project,
     pozadavek: Pozadavek,
     podminky: list,
     kolize: list,
     celkem_podminek: int,
+    pocty_zdroju: list | None = None,
+    obrazky: list | None = None,
 ) -> list[tuple[str, bool]]:
     """Seznam (text, je_nadpis) – zalomený na řádky, stejný pro oba výstupy."""
     out: list[tuple[str, bool]] = []
+    pocty_zdroju = pocty_zdroju or []
+    obrazky = obrazky or []
 
     def pridej(text: str, nadpis: bool = False):
         for radek in textwrap.wrap(
@@ -52,18 +100,26 @@ def _radky_obsahu(
     pridej(f"Projekt: {project.nazev}")
     pridej(f"Pozadavek: {pozadavek.text}")
     out.append(("", False))
-    pridej(
-        "Faze 2 – podminky vytahuje aplikace sama z textu "
-        f"{ZDROJ_DOKUMENT} (strany PDF, kapitoly). Kazda podminka je "
-        "doslovna veta ze standardu, nic se nevymysli."
-    )
+    if pocty_zdroju:
+        zdroje_text = "; ".join(f"{n} ({p})" for n, p in pocty_zdroju)
+        pridej(
+            "Faze 3 – podminky vytahuje aplikace sama z textu zdroju "
+            f"({zdroje_text}). Kazda podminka je doslovna veta ze zdroje, "
+            "nic se nevymysli."
+        )
+    else:
+        pridej(
+            "Faze 3 – podminky vytahuje aplikace sama z textu "
+            f"{ZDROJ_DOKUMENT} a dalsich zdroju. Kazda podminka je "
+            "doslovna veta ze zdroje, nic se nevymysli."
+        )
     out.append(("", False))
     pridej("Shrnuti", nadpis=True)
     if podminky:
         temata = hlavni_temata(podminky)
         pridej(
             f"Nalezeno {len(podminky)} podminek k pozadavku "
-            f"(ze {celkem_podminek} vytezenych ze standardu). "
+            f"(ze {celkem_podminek} vytezenych ze zdroju). "
             f"Hlavni temata: {'; '.join(temata)}. "
             f"Kolizi nalezeno: {len(kolize)}."
         )
@@ -98,14 +154,31 @@ def _radky_obsahu(
             out.append(("", False))
     pridej("Zdroje", nadpis=True)
     pridej("CMZI – Metodicke dokumenty: https://www.cmzi.cz/metodicke-dokumenty")
-    pridej(
-        f"{ZDROJ_DOKUMENT} – lokalni text data/cmzi/mestsky-standard.txt "
-        f"({celkem_podminek} vytezenych podminek)."
-    )
+    for nazev, pocet in pocty_zdroju:
+        pridej(f"{nazev} ({pocet} vytezenych podminek).")
+    if not pocty_zdroju:
+        pridej(
+            f"{ZDROJ_DOKUMENT} – lokalni text data/cmzi/mestsky-standard.txt "
+            f"({celkem_podminek} vytezenych podminek)."
+        )
     out.append(("", False))
     pridej("Obrazky", nadpis=True)
-    pridej("Ve Fazi 2 zadne obrazky. Hledani obrazku je Faze 3.")
+    if not obrazky:
+        pridej("K tomuto prehledu nebyly pripojeny zadne obrazky.")
+    else:
+        pridej(
+            f"Obrazky ({len(obrazky)}) jsou na nasledujicich stranach, "
+            "kazdy s popiskem a licenci."
+        )
+        for obrazek in obrazky:
+            pridej(_popisek_obrazku(obrazek))
     return [(radek, nadpis) for radek, nadpis in out]
+
+
+def _rozmery_obrazku_na_stranku(sirka: int, vyska: int) -> tuple[float, float]:
+    """Vejde se na A4 s okraji 50 pt, popisek nahoře (max 495 × 650 pt)."""
+    w = min(495.0, 650.0 * sirka / vyska)
+    return w, w * vyska / sirka
 
 
 def _export_pdf_fallback(
@@ -115,10 +188,15 @@ def _export_pdf_fallback(
     kolize: list,
     celkem_podminek: int,
     target: Path,
+    pocty_zdroju: list | None = None,
+    obrazky: list | None = None,
 ) -> Path:
-    radky = _radky_obsahu(project, pozadavek, podminky, kolize, celkem_podminek)
-    # Rozdělení na strany (A4, okraje 50 pt, řádek 18 pt).
-    strany: list[list[str]] = [[]]
+    radky = _radky_obsahu(
+        project, pozadavek, podminky, kolize, celkem_podminek,
+        pocty_zdroju=pocty_zdroju, obrazky=obrazky,
+    )
+    # Rozdělení textu na strany (A4, okraje 50 pt, řádek 18 pt).
+    strany: list[list[tuple[int, str]]] = [[]]
     y = 750
     for text, _nadpis in radky:
         if y < 60:
@@ -126,31 +204,89 @@ def _export_pdf_fallback(
             y = 750
         strany[-1].append((y, text))
         y -= 18
-    # Objekty: 1 katalog, 2 stránky, 3 font, pak pro každou stranu
-    # stránka (4+2i) a obsah (5+2i).
-    n = len(strany)
-    kids = " ".join(f"{4 + 2 * i} 0 R" for i in range(n))
-    objekty: list[bytes] = [
-        b"<< /Type /Catalog /Pages 2 0 R >>",
-        f"<< /Type /Pages /Kids [{kids}] /Count {n} >>".encode(),
-        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-    ]
-    for i, strana in enumerate(strany):
-        objekty.append(
-            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] "
-            f"/Resources << /Font << /F1 3 0 R >> >> "
-            f"/Contents {5 + 2 * i} 0 R >>".encode()
-        )
+    imgs = _nacti_obrazky(obrazky)
+    # Objekty: 1 katalog, 2 stránky, 3 font; pak pro každou textovou
+    # stranu stránka + obsah; pak pro každý obrázek XObject + stránka
+    # + obsah. Čísla objektů se počítají průběžně.
+    objekty: list[bytes] = []
+    cislo_stranky: list[int] = []
+    idx = 1
+    objekty.append(b"<< /Type /Catalog /Pages 2 0 R >>")
+    idx += 1
+    idx_stranek = idx  # objekt 2 = Pages, doplní se až po známosti stran
+    objekty.append(b"")  # placeholder
+    idx += 1
+    objekty.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    idx += 1
+    for strana in strany:
+        cislo_stranky.append(idx)
         obsah = []
         for yy, text in strana:
             safe = _bez_diakritiky(text).replace("\\", "").replace("(", "[").replace(")", "]")
             safe = safe.encode("latin-1", errors="ignore").decode("latin-1")
             obsah.append(f"BT /F1 11 Tf 50 {yy} Td ({safe}) Tj ET")
         stream = "\n".join(obsah).encode("latin-1", errors="ignore")
+        cislo_obsahu = idx + 1
+        objekty.append(
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] "
+            f"/Resources << /Font << /F1 3 0 R >> >> "
+            f"/Contents {cislo_obsahu} 0 R >>".encode()
+        )
+        idx += 1
         objekty.append(
             b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n"
             + stream + b"\nendstream"
         )
+        idx += 1
+    for j, img in enumerate(imgs):
+        cislo_img = idx
+        w_pt, h_pt = _rozmery_obrazku_na_stranku(img["sirka"], img["vyska"])
+        x = (595 - w_pt) / 2
+        y_img = 770 - h_pt
+        popisek = _bez_diakritiky(img["popisek"])
+        radky_popisku = textwrap.wrap(
+            popisek, width=_SIRKA_RADKU, break_long_words=False,
+            break_on_hyphens=False,
+        ) or [""]
+        obsah = []
+        yy = 800
+        for radek in radky_popisku[:2]:
+            safe = radek.replace("\\", "").replace("(", "[").replace(")", "]")
+            safe = safe.encode("latin-1", errors="ignore").decode("latin-1")
+            obsah.append(f"BT /F1 11 Tf 50 {yy} Td ({safe}) Tj ET")
+            yy -= 18
+        obsah.append(
+            f"q {w_pt:.1f} 0 0 {h_pt:.1f} {x:.1f} {y_img:.1f} cm "
+            f"/Im{j + 1} Do Q"
+        )
+        stream = "\n".join(obsah).encode("latin-1", errors="ignore")
+        cislo_stranky.append(idx + 1)
+        cislo_obsahu = idx + 2
+        objekty.append(
+            b"<< /Type /XObject /Subtype /Image /Width "
+            + str(img["sirka"]).encode()
+            + b" /Height " + str(img["vyska"]).encode()
+            + b" /ColorSpace /DeviceRGB /BitsPerComponent 8 "
+            b"/Filter /DCTDecode /Length " + str(len(img["data"])).encode()
+            + b" >>\nstream\n" + img["data"] + b"\nendstream"
+        )
+        idx += 1
+        objekty.append(
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] "
+            f"/Resources << /Font << /F1 3 0 R >> "
+            f"/XObject << /Im{j + 1} {cislo_img} 0 R >> >> "
+            f"/Contents {cislo_obsahu} 0 R >>".encode()
+        )
+        idx += 1
+        objekty.append(
+            b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n"
+            + stream + b"\nendstream"
+        )
+        idx += 1
+    kids = " ".join(f"{c} 0 R" for c in cislo_stranky)
+    objekty[idx_stranek - 1] = (
+        f"<< /Type /Pages /Kids [{kids}] /Count {len(cislo_stranky)} >>"
+    ).encode()
     pdf = bytearray(b"%PDF-1.4\n")
     offsets = []
     for i, obj in enumerate(objekty, start=1):
@@ -177,6 +313,8 @@ def export_pdf(
     kolize: list | None = None,
     target: Path | None = None,
     celkem_podminek: int = 0,
+    pocty_zdroju: list | None = None,
+    obrazky: list | None = None,
 ) -> Path:
     if target is None:
         raise ValueError("target je povinný – cesta k výstupnímu PDF.")
@@ -190,7 +328,8 @@ def export_pdf(
         c = canvas.Canvas(str(target), pagesize=A4)
         y = 800
         for text, nadpis in _radky_obsahu(
-            project, pozadavek, podminky, kolize, celkem_podminek
+            project, pozadavek, podminky, kolize, celkem_podminek,
+            pocty_zdroju=pocty_zdroju, obrazky=obrazky,
         ):
             if y < 50:
                 c.showPage()
@@ -199,10 +338,26 @@ def export_pdf(
                       14 if nadpis else 11)
             c.drawString(50, y, _bez_diakritiky(text))
             y -= 20 if nadpis else 16
+        for img in _nacti_obrazky(obrazky):
+            c.showPage()
+            w_pt, h_pt = _rozmery_obrazku_na_stranku(img["sirka"], img["vyska"])
+            x = (595 - w_pt) / 2
+            y_img = 770 - h_pt
+            c.setFont("Helvetica", 11)
+            yy = 800
+            for radek in textwrap.wrap(
+                _bez_diakritiky(img["popisek"]), width=_SIRKA_RADKU,
+                break_long_words=False, break_on_hyphens=False,
+            )[:2]:
+                c.drawString(50, yy, radek)
+                yy -= 18
+            c.drawImage(str(img["cesta"]), x, y_img,
+                        width=w_pt, height=h_pt)
         c.showPage()
         c.save()
         return target
     except ImportError:
         return _export_pdf_fallback(
-            project, pozadavek, podminky, kolize, celkem_podminek, target
+            project, pozadavek, podminky, kolize, celkem_podminek, target,
+            pocty_zdroju=pocty_zdroju, obrazky=obrazky,
         )

@@ -10,6 +10,7 @@ UPLOADS_DIR = DATA_DIR / "uploads"
 OUTPUTS_DIR = DATA_DIR / "outputs"
 CMZI_DIR = DATA_DIR / "cmzi"
 PROJECTS_INDEX = DATA_DIR / "projects.json"
+HISTORIE_FILE = OUTPUTS_DIR / "historie.json"
 
 
 def ensure_dirs() -> None:
@@ -41,4 +42,28 @@ def append_project_to_index(project_dict: dict) -> None:
     items.append(project_dict)
     PROJECTS_INDEX.write_text(
         json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+
+
+def nacti_historii() -> list:
+    """Vrátí seznam vygenerovaných přehledů z data/outputs/historie.json
+    (jen metadata, ne soubory)."""
+    if not HISTORIE_FILE.exists():
+        return []
+    try:
+        data = json.loads(HISTORIE_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
+    except (json.JSONDecodeError, OSError):
+        return []
+
+
+def pridej_do_historie(zaznam: dict) -> None:
+    """Připíše záznam o vygenerovaném přehledu do historie.json
+    (uchovává se posledních 50 záznamů)."""
+    ensure_dirs()
+    items = nacti_historii()
+    items.append(zaznam)
+    HISTORIE_FILE.write_text(
+        json.dumps(items[-50:], ensure_ascii=False, indent=2),
+        encoding="utf-8",
     )

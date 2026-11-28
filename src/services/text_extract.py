@@ -1,12 +1,48 @@
-"""Extrakce textu ze vstupu – ve Fázi 1 jen stub.
+"""Extrakce textu ze vstupu – Fáze 3: PDF přes PyMuPDF (s fallbackem
+na pdftotext), DOCX přes python-docx, TXT přímo.
 
-Fáze 2/3: PDF přes PyMuPDF, DOCX přes python-docx.
-Ve Fázi 1: TXT se přečte, ostatní formáty vrátí prázdný text
-s poznámkou (soubor je uložený, obsah se zatím nečte).
+Strany PDF se spojují form feedem (\f), aby citace stran v podmínkách
+odpovídaly číslování stran PDF (stejně jako texty zdrojů).
 """
 from __future__ import annotations
 
+import shutil
+import subprocess
 from pathlib import Path
+
+
+def _extract_pdf_pymupdf(cesta: Path) -> str:
+    try:
+        import pymupdf  # PyMuPDF >= 1.24 (dřív `import fitz`)
+    except ImportError:
+        try:
+            import fitz as pymupdf  # starší API
+        except ImportError:
+            return ""
+    try:
+        doc = pymupdf.open(str(cesta))
+        text = "\f".join(page.get_text() for page in doc)
+        doc.close()
+        return text
+    except Exception:
+        return ""
+
+
+def _extract_pdf_pdftotext(cesta: Path) -> str:
+    pdftotext = shutil.which("pdftotext")
+    if not pdftotext:
+        return ""
+    try:
+        vysledek = subprocess.run(
+            [pdftotext, "-layout", str(cesta), "-"],
+            capture_output=True, timeout=120,
+        )
+        if vysledek.returncode != 0:
+            return ""
+        # pdftotext odděluje strany form feedem už sám.
+        return vysledek.stdout.decode("utf-8", errors="ignore")
+    except Exception:
+        return ""
 
 
 def extract_text(cesta: Path) -> str:
@@ -25,12 +61,8 @@ def extract_text(cesta: Path) -> str:
         except Exception:
             return ""
     if pripona == ".pdf":
-        try:
-            import fitz  # PyMuPDF, volitelné ve Fázi 1
-
-            doc = fitz.open(str(cesta))
-            return "\n".join(page.get_text() for page in doc)
-        except Exception:
-            # Fáze 1: PDF se jen uloží, text se neextrahuje.
-            return ""
+        text = _extract_pdf_pymupdf(cesta)
+        if text.strip():
+            return text
+        return _extract_pdf_pdftotext(cesta)
     return ""

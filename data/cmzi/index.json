@@ -1,1 +1,26 @@
-[{"lokalni_soubor":null,"nazev":"Městský standard plánování, výsadby a péče o uliční stromořadí jako významného prvku modrozelené infrastruktury pro adaptaci na změnu klimatu","stav":"zatím nestaženo – Fáze 3","zdroj":"https://www.cmzi.cz/metodick%C3%A9-dokumenty"},{"lokalni_soubor":null,"nazev":"Metodika tvorby pěstebních cílů uličních stromořadí hl. m. Prahy","stav":"zatím nestaženo – Fáze 3","zdroj":"https://www.cmzi.cz/metodick%C3%A9-dokumenty"},{"lokalni_soubor":null,"nazev":"Plnění očekávaných funkcí stromu uličního stromořadí","stav":"zatím nestaženo – Fáze 3","zdroj":"https://www.cmzi.cz/metodick%C3%A9-dokumenty"},{"lokalni_soubor":null,"nazev":"Manuál kvality školkařských výpěstků vysazovaných do uličních stromořadí hl. m. Prahy","stav":"zatím nestaženo – Fáze 3","zdroj":"https://www.cmzi.cz/metodick%C3%A9-dokumenty"}]
+[
+  {
+    "lokalni_soubor": "mestsky-standard-stromoradi-ipr-2022.pdf",
+    "nazev": "Městský standard plánování, výsadby a péče o uliční stromořadí jako významného prvku modrozelené infrastruktury pro adaptaci na změnu klimatu",
+    "stav": "staženo – Fáze 2 (text: mestsky-standard.txt, 143 podmínek)",
+    "zdroj": "https://www.cmzi.cz/metodick%C3%A9-dokumenty"
+  },
+  {
+    "lokalni_soubor": null,
+    "nazev": "Metodika tvorby pěstebních cílů uličních stromořadí hl. m. Prahy",
+    "stav": "zatím nestaženo – Fáze 3",
+    "zdroj": "https://www.cmzi.cz/metodick%C3%A9-dokumenty"
+  },
+  {
+    "lokalni_soubor": null,
+    "nazev": "Plnění očekávaných funkcí stromu uličního stromořadí",
+    "stav": "zatím nestaženo – Fáze 3",
+    "zdroj": "https://www.cmzi.cz/metodick%C3%A9-dokumenty"
+  },
+  {
+    "lokalni_soubor": null,
+    "nazev": "Manuál kvality školkařských výpěstků vysazovaných do uličních stromořadí hl. m. Prahy",
+    "stav": "zatím nestaženo – Fáze 3",
+    "zdroj": "https://www.cmzi.cz/metodick%C3%A9-dokumenty"
+  }
+]

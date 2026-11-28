@@ -47,6 +47,11 @@ class TechnickaPodminka:
     zdroj_strana: Optional[int] = None
     plati_pro_projekt: bool = True
     priorita: str = "střední"  # nízká / střední / vysoká
+    # Fáze 2: kapitola standardu ("C.1.2 Požadavky na výsadbu…"),
+    # skóre přiřazení k požadavku a slova, která sedí (proč se přiřadila).
+    kapitola: str = ""
+    skore: float = 0.0
+    shoda_slova: list = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -55,6 +60,7 @@ class TechnickaPodminka:
 @dataclass
 class Kolize:
     id: str = field(default_factory=_new_id)
+    nazev: str = ""  # Fáze 2: jméno páru, např. "Kořenový prostor × sítě"
     podminka_a: str = ""
     podminka_b: str = ""
     popis: str = ""

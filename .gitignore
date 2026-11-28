@@ -13,3 +13,4 @@ data/projects.json
 
 # Lokální nastavení
 .DS_Store
+*.muse-github-snapshot-sync.json

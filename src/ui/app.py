@@ -16,11 +16,16 @@ from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 from src.logic.models import Pozadavek, Project, Vystup
+from src.logic.podminky import (
+    prirad_podminky,
+    vytahni_podminky,
+    zkontroluj_kolize,
+)
 from src.logic.validation import validate_pozadavek, validate_project_file
 from src.services import storage
 from src.services.export_docx import export_docx
 from src.services.export_pdf import export_pdf
-from src.services.knowledge_base import load_knowledge_base
+from src.services.knowledge_base import load_knowledge_base, load_standard_text
 from src.services.text_extract import extract_text
 
 UI_DIR = Path(__file__).resolve().parent
@@ -136,11 +141,27 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json({"chyba": str(e)}, status=400)
             return
         pozadavek = Pozadavek(project_id=project.id, text=pozadavek_text)
+        # Fáze 2: aplikace sama vytáhne podmínky ze standardu, přiřadí je
+        # k požadavku (požadavek + text projektu) a zkontroluje kolize.
+        standard_text = load_standard_text()
+        vsechny_podminky = (
+            vytahni_podminky(standard_text) if standard_text else []
+        )
+        prirazene_top, prirazene_vse = prirad_podminky(
+            vsechny_podminky, pozadavek_text, project.text
+        )
+        kolize = zkontroluj_kolize(prirazene_vse)
         vystup = Vystup(project_id=project.id)
         docx_path = storage.OUTPUTS_DIR / f"{vystup.id}_prehled.docx"
         pdf_path = storage.OUTPUTS_DIR / f"{vystup.id}_prehled.pdf"
-        export_docx(project, pozadavek, target=docx_path)
-        export_pdf(project, pozadavek, target=pdf_path)
+        export_docx(
+            project, pozadavek, podminky=prirazene_top, kolize=kolize,
+            target=docx_path, celkem_podminek=len(vsechny_podminky),
+        )
+        export_pdf(
+            project, pozadavek, podminky=prirazene_top, kolize=kolize,
+            target=pdf_path, celkem_podminek=len(vsechny_podminky),
+        )
         vystup.docx_cesta = str(docx_path)
         vystup.pdf_cesta = str(pdf_path)
         self._send_json(
@@ -148,6 +169,9 @@ class Handler(BaseHTTPRequestHandler):
                 "id": vystup.id,
                 "docx_url": f"/outputs/{docx_path.name}",
                 "pdf_url": f"/outputs/{pdf_path.name}",
+                "podminky_celkem": len(vsechny_podminky),
+                "podminky_prirazeno": len(prirazene_top),
+                "kolize": len(kolize),
             }
         )
 

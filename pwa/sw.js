@@ -1,13 +1,15 @@
-/* MZI PWA – service worker, verze 2.
+/* MZI PWA – service worker, verze 3.
    App shell: cache-first. Generování DOCX/PDF je čistý JS v index.html,
    žádné CDN knihovny nejsou potřeba. pdf.js se při nahrání PDF
-   případně načte ze sítě a do cache se neukládá (volitelné vylepšení). */
-const CACHE = "mzi-pwa-v4";
+   případně načte ze sítě a do cache se neukládá (volitelné vylepšení).
+   standard.txt (text Městského standardu, Fáze 2) je součástí cache. */
+const CACHE = "mzi-pwa-v5";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
   "./icons/icon.svg",
+  "./standard.txt",
 ];
 
 self.addEventListener("install", (event) => {

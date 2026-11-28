@@ -1,26 +1,17 @@
-# MZI – přehled technických podmínek
+# MZI – PWA verze (telefon)
 
-Lokální nástroj (jen v počítači, bez cloudu a bez přihlášení).
-Shrne nahraný projekt a vytvoří přehled technických podmínek pro žadatele
-konkrétního požadavku se zaměřením na modrozelenou infrastrukturu (MZI),
-včetně upozornění na kolize s jinými standardy.
+PWA verze nástroje MZI. Stejný tok jako Python verze (Fáze 1 – kostra):
+nahraj projekt → zadej požadavek → vygeneruj DOCX + PDF.
+Vše běží v prohlížeči v telefonu, data zůstávají v telefonu.
 
-## Stav: Fáze 1 – Kostra
+## Soubory
 
-Fáze 1 je jen kostra: struktura složek, vstupní a výstupní rozhraní,
-prázdný běh od začátku do konce. Žádné stahování z CMZI, žádné hledání
-obrázků ani logika podmínek – to je Fáze 2 a 3.
+- `index.html` – celá aplikace (UI + logika)
+- `manifest.webmanifest` – jméno, ikony, barvy, standalone
+- `sw.js` – service worker, cache app shellu i knihoven z CDN
+- `icons/` – icon-192.png, icon-512.png, apple-touch-icon.png, icon.svg
 
-## Spuštění – desktop (Python)
-
-```bash
-cd ~/workspace/mzi
-python3 -m pip install -r requirements.txt   # python-docx, reportlab (volitelné – PDF má i záložní zápis bez reportlab)
-python3 main.py
-# otevřít http://127.0.0.1:8000
-```
-
-## Spuštění – telefon (PWA)
+## Spuštění lokálně (test)
 
 ```bash
 cd ~/workspace/mzi/pwa
@@ -29,40 +20,30 @@ python3 -m http.server 8002
 # na telefonu ve stejné Wi-Fi: http://<IP-počítače>:8002/
 ```
 
-Na telefonu pak: Sdílet → Přidat na plochu (iPhone) nebo Instalovat aplikaci (Android).
-Detail: `pwa/README.md`. PWA je ověřená v prohlížeči (service worker aktivní,
-nahrání TXT i DOCX, generování DOCX s diakritikou i PDF, žádné chyby).
+Service worker a instalace fungují na localhostu a na HTTPS.
+Na čistém HTTP na cizí IP se service worker nezaregistruje
+(prohlížeč to vyžaduje z bezpečnosti) – na telefonu pak funguje
+stránka, ale ne instalace ani offline cache.
 
-Prázdný běh v UI:
-1. Nahraj soubor projektu (PDF, DOCX nebo TXT).
-2. Napiš konkrétní požadavek.
-3. Klikni na „Vygenerovat přehled".
-4. Stáhnou se DOCX i PDF s nadpisy a prázdnou tabulkou podmínek.
+## Přidání na plochu telefonu
 
-Nebo z příkazové řádky (bez serveru):
+- iPhone (Safari): Sdílet → Přidat na plochu.
+- Android (Chrome): menu → Instalovat aplikaci / Přidat na plochu.
 
-```bash
-python3 -m tests.test_logic
-python3 scripts_empty_run.py  # viz níže – vytvoří výstup z ukázkového projektu
-```
+## Poznámky k Fázi 1
 
-## Struktura
-
-```
-main.py                 – vstupní bod, spustí lokální server
-src/ui/                 – jen komponenty a vykreslování (HTML + server)
-src/logic/              – čisté funkce: modely, validace (snadno se testují)
-src/services/           – úložiště, extrakce textu, znalostní báze, exporty
-tests/                  – unit testy pro src/logic/
-data/uploads/           – nahrané projekty (lokálně)
-data/cmzi/              – znalostní báze CMZI (zatím jen index, soubory až ve Fázi 3)
-data/outputs/           – vygenerované DOCX a PDF
-data/sample/            – ukázkový vstup pro prázdný běh
-```
-
-## Pravidla
-
-- Vše jen lokálně. Nic se nenasazuje, dokud uživatel neřekne „Zveřejni".
-- Každá technická podmínka musí mít ve Fázi 2+ zdroj (dokument CMZI + strana).
-  Nic se nevymýšlí.
-- Výstup je DOCX (primární) a PDF (stejný obsah).
+- TXT se čte celé, DOCX se čte nativně (ZIP + DecompressionStream,
+  bez knihovny). PDF potřebuje volitelně pdf.js z internetu, bez něj
+  se jen uloží a text se nevytáhne.
+- Generování DOCX i PDF je čistý JavaScript bez externích knihoven,
+  takže funguje i plně offline (ověřeno 27. 11. 2026 v prohlížeči:
+  DOCX 4 393 B s diakritikou a tabulkou, PDF 1 160 B, žádné chyby).
+- DOCX má českou diakritiku. PDF je ve Fázi 1 bez diakritiky
+  (Helvetica bez vloženého fontu) – vložení fontu je Fáze 4.
+  Záloha je tlačítko „Tisk do PDF".
+- Podmínky a kolize jsou zatím prázdné – to je Fáze 2.
+- Vlastní zdroje (27. 11. 2026): do přehledu jde vložit libovolný odkaz
+  jako zdroj – pole URL + nepovinný název, validace (jen http/https),
+  ochrana proti duplikátu, odebrání, uložení v telefonu (localStorage).
+  Odkazy se propíšou do kapitoly Zdroje v DOCX i PDF.
+- Python verze v `~/workspace/mzi/` zůstává jako desktopová verze.

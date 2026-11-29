@@ -71,8 +71,10 @@ USEKNUTE_KONCE = re.compile(
     r"\b(a|i|nebo|či|v|s|k|na|pro|dle|podle|včetně|jako|že|aby)$")
 
 # Startovní seznam kolizí. Každá strana = seznam alternativ; alternativa =
-# množina kmenů, podmínka stranu splňuje, když obsahuje VŠECHNY kmeny
-# některé alternativy. Kmeny jsou první 4 znaky normalizovaného slova.
+# množina kmenů, podmínka stranu splňuje, když každému kmenu některé
+# alternativy odpovídá slovo podmínky začínající tímto kmenem (prefix).
+# Kmeny mají zpravidla 4 znaky; delší kmen odliší slova se stejným
+# 4znakovým kmenem (např. „podsk" = jen podsklepení, ne „podstatně").
 KOLIZE = [
     {
         "nazev": "Ochranné pásmo inženýrských sítí × výsadba",
@@ -95,7 +97,10 @@ KOLIZE = [
     {
         "nazev": "Vsakování srážkové vody × základy / podsklepení",
         "a": [{"vsak"}, {"sraz", "vody"}],
-        "b": [{"zakl"}, {"pods"}],
+        # „podsk" (5 znaků) záměrně místo „pods": 4znakový kmen „pods"
+        # by sedl i na „podstatně" (ověřeno: ve zdrojích je) a kolize by
+        # falešně vyskakovala na podmínkách o podstatném šíření kořenů.
+        "b": [{"zakl"}, {"podsk"}],
         "vysvetleni": "Vsakování srážkové vody u stromů nesmí ohrozit základy "
             "staveb ani podsklepení – vsakovací prvky je třeba umístit "
             "v dostatečné vzdálenosti od staveb.",
@@ -566,8 +571,23 @@ def prirad_podminky(
     return vysledky[:limit], vysledky
 
 
-def _strana_splnena(kmeny_podminky: set[str], alternativy: list[set[str]]) -> bool:
-    return any(alt <= kmeny_podminky for alt in alternativy)
+def _slova_plna(text: str) -> list[str]:
+    """Normalizovaná slova bez krácení na kmen (pro kolize: alternativy
+    delší než 4 znaky se porovnávají jako prefixy celých slov)."""
+    return [t for t in re.findall(r"[a-z0-9]+", normalizuj(text))
+            if len(t) >= 3 and t not in STOP_SLOVA
+            and t not in STOP_GENERICKE and not t.isdigit()]
+
+
+def _strana_splnena(slova_podminky: set[str], alternativy: list[set[str]]) -> bool:
+    """Strana je splněná, když každému kmenu některé alternativy
+    odpovídá slovo podmínky začínající tímto kmenem (prefix).
+    U 4znakových kmenů je to totéž co rovnost kmenů; delší kmen
+    (např. „podsk") odliší „podsklepení" od „podstatně"."""
+    return any(
+        all(any(s.startswith(kmen) for s in slova_podminky) for kmen in alt)
+        for alt in alternativy
+    )
 
 
 def zkontroluj_kolize(
@@ -583,10 +603,10 @@ def zkontroluj_kolize(
     for par in KOLIZE:
         cond_a = [p for p in prirazene
                   if _strana_splnena(
-                      set(tokenizuj(p.text) + tokenizuj(p.kapitola)), par["a"])]
+                      set(_slova_plna(p.text) + _slova_plna(p.kapitola)), par["a"])]
         cond_b = [p for p in prirazene
                   if _strana_splnena(
-                      set(tokenizuj(p.text) + tokenizuj(p.kapitola)), par["b"])]
+                      set(_slova_plna(p.text) + _slova_plna(p.kapitola)), par["b"])]
         # Obě strany musí splňovat dvě RŮZNÉ podmínky – jedna podmínka
         # sama o sobě kolizi netvoří.
         dvojice = None

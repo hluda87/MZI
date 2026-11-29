@@ -97,10 +97,14 @@ document.getElementById("generovatBtn").onclick = async () => {
   if (!r.ok) { alert(data.chyba || "Generování selhalo."); return; }
   const podleZdroju = Object.entries(data.podminky_podle_zdroje || {})
     .map(([k, v]) => k + ": " + v).join("; ");
+  const chybejici = data.chybejici || { pocet: 0, polozky: [] };
+  const chybejiciNazvy = (chybejici.polozky || []).map((p) => p.nazev).join(", ");
   document.getElementById("vysledek").innerHTML =
     "<h2>Hotovo – Fáze 3</h2>" +
     "<p>Nalezeno " + data.podminky_prirazeno + " podmínek (ze " + data.podminky_celkem
     + " vytěžených), " + data.kolize + " kolizí.</p>" +
+    "<p>Chybí doplnit: " + chybejici.pocet + " náležitostí"
+    + (chybejiciNazvy ? ": " + chybejiciNazvy : "") + ".</p>" +
     "<p class='muted'>Podle zdrojů: " + podleZdroju + ".</p>" +
     "<p><a href='" + data.docx_url + "'>Stáhnout DOCX</a></p>" +
     "<p><a href='" + data.pdf_url + "'>Stáhnout PDF</a></p>";

@@ -17,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
+from src.logic.chybejici_dokumentace import najdi_chybejici
 from src.logic.models import Pozadavek, Project, Vystup
 from src.logic.podminky import (
     prirad_podminky,
@@ -191,17 +192,20 @@ class Handler(BaseHTTPRequestHandler):
             vsechny_podminky, pozadavek_text, project.text
         )
         kolize = zkontroluj_kolize(prirazene_vse)
+        chybejici = najdi_chybejici(project.text, vsechny_podminky)
         obrazky = nacti_obrazky()
         vystup = Vystup(project_id=project.id)
         docx_path = storage.OUTPUTS_DIR / f"{vystup.id}_prehled.docx"
         pdf_path = storage.OUTPUTS_DIR / f"{vystup.id}_prehled.pdf"
         export_docx(
             project, pozadavek, podminky=prirazene_top, kolize=kolize,
+            chybejici=chybejici,
             target=docx_path, celkem_podminek=len(vsechny_podminky),
             obrazky=obrazky, pocty_zdroju=pocty_zdroju,
         )
         export_pdf(
             project, pozadavek, podminky=prirazene_top, kolize=kolize,
+            chybejici=chybejici,
             target=pdf_path, celkem_podminek=len(vsechny_podminky),
             obrazky=obrazky, pocty_zdroju=pocty_zdroju,
         )
@@ -218,6 +222,7 @@ class Handler(BaseHTTPRequestHandler):
             "datum": datetime.now(timezone.utc).isoformat(),
             "podminky": len(prirazene_top),
             "kolize": len(kolize),
+            "chybejici": len(chybejici),
             "docx": docx_path.name,
             "pdf": pdf_path.name,
         })
@@ -230,6 +235,10 @@ class Handler(BaseHTTPRequestHandler):
                 "podminky_prirazeno": len(prirazene_top),
                 "podminky_podle_zdroje": prirazene_podle_zdroje,
                 "kolize": len(kolize),
+                "chybejici": {
+                    "pocet": len(chybejici),
+                    "polozky": [p.to_dict() for p in chybejici],
+                },
             }
         )
 

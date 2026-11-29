@@ -12,6 +12,7 @@ from __future__ import annotations
 import textwrap
 from pathlib import Path
 
+from src.logic.chybejici_dokumentace import NIC_NECHYBI, UVOD
 from src.logic.models import Project, Pozadavek
 from src.logic.podminky import ZDROJ_DOKUMENT, hlavni_temata
 from src.services.export_docx import _popisek_obrazku
@@ -74,6 +75,15 @@ def _nacti_obrazky(obrazky: list | None) -> list[dict]:
     return out
 
 
+def _citace_text(c) -> str:
+    zdroj = c.dokument or ""
+    if c.kapitola:
+        zdroj += f", kap. {c.kapitola}"
+    if c.strana:
+        zdroj += f", str. {c.strana}"
+    return zdroj
+
+
 def _radky_obsahu(
     project: Project,
     pozadavek: Pozadavek,
@@ -82,11 +92,13 @@ def _radky_obsahu(
     celkem_podminek: int,
     pocty_zdroju: list | None = None,
     obrazky: list | None = None,
+    chybejici: list | None = None,
 ) -> list[tuple[str, bool]]:
     """Seznam (text, je_nadpis) – zalomený na řádky, stejný pro oba výstupy."""
     out: list[tuple[str, bool]] = []
     pocty_zdroju = pocty_zdroju or []
     obrazky = obrazky or []
+    chybejici = chybejici or []
 
     def pridej(text: str, nadpis: bool = False):
         for radek in textwrap.wrap(
@@ -121,7 +133,8 @@ def _radky_obsahu(
             f"Nalezeno {len(podminky)} podminek k pozadavku "
             f"(ze {celkem_podminek} vytezenych ze zdroju). "
             f"Hlavni temata: {'; '.join(temata)}. "
-            f"Kolizi nalezeno: {len(kolize)}."
+            f"Kolizi nalezeno: {len(kolize)}. "
+            f"Chybi doplnit: {len(chybejici)} nalezitosti."
         )
     else:
         pridej(
@@ -142,6 +155,25 @@ def _radky_obsahu(
         if p.shoda_slova:
             pridej("   Shoda: " + ", ".join(p.shoda_slova))
         out.append(("", False))
+    pridej("Pozadavky na doplneni vstupni dokumentace", nadpis=True)
+    pridej(_bez_diakritiky(UVOD))
+    if not chybejici:
+        pridej(_bez_diakritiky(NIC_NECHYBI))
+    else:
+        for pol in chybejici:
+            pridej("- " + _bez_diakritiky(pol.nazev))
+            pridej("  " + _bez_diakritiky(pol.co_doplnit))
+            if pol.citace:
+                for c in pol.citace:
+                    pridej(
+                        "  Vyzaduje napr.: \"" + _bez_diakritiky(c.text)
+                        + "\" [" + _bez_diakritiky(_citace_text(c)) + "]"
+                    )
+            else:
+                pridej(
+                    "  Zdroj: " + _bez_diakritiky("; ".join(pol.zdroje)) + "."
+                )
+            out.append(("", False))
     pridej("Kolize s jinymi standardy", nadpis=True)
     if not kolize:
         pridej("Zadne kolize zatim nebyly nalezeny.")
@@ -190,10 +222,11 @@ def _export_pdf_fallback(
     target: Path,
     pocty_zdroju: list | None = None,
     obrazky: list | None = None,
+    chybejici: list | None = None,
 ) -> Path:
     radky = _radky_obsahu(
         project, pozadavek, podminky, kolize, celkem_podminek,
-        pocty_zdroju=pocty_zdroju, obrazky=obrazky,
+        pocty_zdroju=pocty_zdroju, obrazky=obrazky, chybejici=chybejici,
     )
     # Rozdělení textu na strany (A4, okraje 50 pt, řádek 18 pt).
     strany: list[list[tuple[int, str]]] = [[]]
@@ -315,6 +348,7 @@ def export_pdf(
     celkem_podminek: int = 0,
     pocty_zdroju: list | None = None,
     obrazky: list | None = None,
+    chybejici: list | None = None,
 ) -> Path:
     if target is None:
         raise ValueError("target je povinný – cesta k výstupnímu PDF.")
@@ -329,7 +363,7 @@ def export_pdf(
         y = 800
         for text, nadpis in _radky_obsahu(
             project, pozadavek, podminky, kolize, celkem_podminek,
-            pocty_zdroju=pocty_zdroju, obrazky=obrazky,
+            pocty_zdroju=pocty_zdroju, obrazky=obrazky, chybejici=chybejici,
         ):
             if y < 50:
                 c.showPage()
@@ -359,5 +393,5 @@ def export_pdf(
     except ImportError:
         return _export_pdf_fallback(
             project, pozadavek, podminky, kolize, celkem_podminek, target,
-            pocty_zdroju=pocty_zdroju, obrazky=obrazky,
+            pocty_zdroju=pocty_zdroju, obrazky=obrazky, chybejici=chybejici,
         )

@@ -71,6 +71,31 @@ class Kolize:
 
 
 @dataclass
+class Citace:
+    """Citace jedné podmínky ze zdroje (u chybějící náležitosti)."""
+    text: str = ""
+    dokument: str = ""
+    kapitola: str = ""
+    strana: Optional[int] = None
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+@dataclass
+class ChybejiciPolozka:
+    """Náležitost vstupní dokumentace, která v projektu nebyla nalezena."""
+    id: str = field(default_factory=_new_id)
+    nazev: str = ""
+    co_doplnit: str = ""
+    zdroje: list = field(default_factory=list)
+    citace: list = field(default_factory=list)  # list[Citace], nejvýš 2
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+@dataclass
 class Obrazek:
     id: str = field(default_factory=_new_id)
     url: str = ""

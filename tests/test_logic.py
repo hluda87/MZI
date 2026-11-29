@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from src.logic.chybejici_dokumentace import SEZNAM, najdi_chybejici
 from src.logic.models import Project, Pozadavek, TechnickaPodminka
 from src.logic.podminky import (
     prirad_podminky,
@@ -188,6 +189,65 @@ class TestKolize(unittest.TestCase):
         self.assertEqual(zkontroluj_kolize([a]), [])
         self.assertEqual(zkontroluj_kolize([]), [])
 
+    def _neutralni(self, text):
+        # Kapitola bez kmenů kolizí (výchozí „...výsadbu" by sama
+        # splňovala stranu B páru 1 přes „vysa").
+        return self._podminka(text, kapitola="T.1 Testovací kapitola")
+
+    def test_par2_korenovy_prostor_site(self):
+        a = self._neutralni("Kořenový prostor stromu musí být dostatečný.")
+        # Pozor: „sítí" (2. pád) kmen „site" nemá, jen 1./4. pád „sítě".
+        b = self._neutralni(
+            "Vedení inženýrské sítě prochází pozemkem.")
+        kolize = zkontroluj_kolize([a, b])
+        self.assertEqual(len(kolize), 1)
+        self.assertIn("Kořenový prostor", kolize[0].nazev)
+
+    def test_par2_korenovy_prostor_zpevnene_plochy(self):
+        a = self._neutralni("Kořenový prostor stromu musí být dostatečný.")
+        b = self._neutralni("Zpevněné plochy omezují růst kořenů.")
+        kolize = zkontroluj_kolize([a, b])
+        self.assertEqual(len(kolize), 1)
+        self.assertIn("Kořenový prostor", kolize[0].nazev)
+
+    def test_par3_vsakovani_zaklady(self):
+        a = self._neutralni(
+            "Vsakování srážkové vody se navrhuje v blízkosti stromů.")
+        b = self._neutralni("Základy stavby musí být chráněny před vodou.")
+        kolize = zkontroluj_kolize([a, b])
+        self.assertEqual(len(kolize), 1)
+        self.assertIn("Vsakování", kolize[0].nazev)
+
+    def test_par3_vsakovani_podsklepeni(self):
+        a = self._neutralni(
+            "Vsakování srážkové vody se navrhuje v blízkosti stromů.")
+        b = self._neutralni("Podsklepení objektu je v dosahu vsaku.")
+        kolize = zkontroluj_kolize([a, b])
+        self.assertEqual(len(kolize), 1)
+        self.assertIn("Vsakování", kolize[0].nazev)
+
+    def test_par3_podstatne_nespusti_kolizi(self):
+        # Regrese: 4znakový kmen „pods" seděl i na „podstatně".
+        a = self._neutralni(
+            "Vsakování srážkové vody se navrhuje v blízkosti stromů.")
+        b = self._neutralni(
+            "Kořeny se šíří podstatně snadněji do hloubky.")
+        self.assertEqual(zkontroluj_kolize([a, b]), [])
+
+    def test_par4_ochrana_pri_stavebnich_pracich(self):
+        a = self._neutralni(
+            "Ochrana stromů při stavebních pracích musí být zajištěna.")
+        b = self._neutralni(
+            "Stavební činnost probíhá v zóně kořenového prostoru.")
+        kolize = zkontroluj_kolize([a, b])
+        self.assertEqual(len(kolize), 1)
+        self.assertIn("Ochrana stromů", kolize[0].nazev)
+
+    def test_stejna_podminka_kolizi_netvori(self):
+        a = self._neutralni(
+            "V ochranném pásmu inženýrských sítí je výsadba omezena.")
+        self.assertEqual(zkontroluj_kolize([a]), [])
+
 
 class TestObecnySplitter(unittest.TestCase):
     def test_hdv_vzor_tri_podminky(self):
@@ -348,6 +408,98 @@ class TestSpojTexty(unittest.TestCase):
         vysledek = spoj_texty([("a.pdf", "")])
         self.assertIn("===== a.pdf =====", vysledek)
         self.assertIn("nepodařilo vytáhnout", vysledek)
+
+
+class TestChybejiciDokumentace(unittest.TestCase):
+    def test_seznam_ma_13_polozek(self):
+        self.assertEqual(len(SEZNAM), 13)
+
+    def test_pokryta_polozka_zalivka(self):
+        text = ("Po výsadbě je nutná pravidelná zálivka, "
+                "v prvním roce alespoň dvakrát týdně.")
+        chybejici = najdi_chybejici(text, [])
+        nazvy = [p.nazev for p in chybejici]
+        self.assertNotIn("Zálivka / závlaha po výsadbě", nazvy)
+
+    def test_chybejici_polozka_s_citaci(self):
+        podminky = [
+            TechnickaPodminka(
+                text="Strom musí být po výsadbě kotven třemi kůly.",
+                zdroj_dokument="Městský standard (IPR 2022)",
+                kapitola="C.2 Kotvení stromů",
+                zdroj_strana=12,
+            ),
+            TechnickaPodminka(
+                text="Kotvení se odstraní po zakořenění stromu.",
+                zdroj_dokument="Městský standard (IPR 2022)",
+                kapitola="C.2 Kotvení stromů",
+                zdroj_strana=13,
+            ),
+            TechnickaPodminka(
+                text="Něco jiného musí být hotové včas.",
+                zdroj_dokument="Městský standard (IPR 2022)",
+                kapitola="A.1 Úvod",
+                zdroj_strana=3,
+            ),
+        ]
+        chybejici = najdi_chybejici("Projekt řeší výsadbu na náměstí.", podminky)
+        kotveni = [p for p in chybejici if p.nazev == "Kotvení stromu"]
+        self.assertEqual(len(kotveni), 1)
+        self.assertEqual(kotveni[0].co_doplnit,
+                         "Doplnit způsob a materiál kotvení.")
+        self.assertEqual(len(kotveni[0].citace), 2)
+        self.assertEqual(kotveni[0].citace[0].text,
+                         "Strom musí být po výsadbě kotven třemi kůly.")
+        self.assertEqual(kotveni[0].citace[0].dokument,
+                         "Městský standard (IPR 2022)")
+        self.assertEqual(kotveni[0].citace[0].kapitola, "C.2 Kotvení stromů")
+        self.assertEqual(kotveni[0].citace[0].strana, 12)
+
+    def test_chybejici_bez_citace_uvede_zdroj(self):
+        chybejici = najdi_chybejici("Projekt řeší výsadbu na náměstí.", [])
+        kotveni = [p for p in chybejici if p.nazev == "Kotvení stromu"]
+        self.assertEqual(len(kotveni), 1)
+        self.assertEqual(kotveni[0].citace, [])
+        self.assertEqual(kotveni[0].zdroje, ["Městský standard (IPR 2022)"])
+
+    def test_citace_radi_konkretnost_pred_poradim(self):
+        # "uvažovat" (kmen "uvaz") je dřív ve zdrojích, ale věta
+        # o kotvení (delší kmen "kotven") musí být citována první.
+        podminky = [
+            TechnickaPodminka(
+                text="V případě konfliktu je nutné uvažovat o změně "
+                     "umístění.",
+                zdroj_dokument="Městský standard (IPR 2022)",
+                kapitola="A.2 Limity",
+                zdroj_strana=12,
+            ),
+            TechnickaPodminka(
+                text="Strom musí být po výsadbě kotven třemi kůly.",
+                zdroj_dokument="Městský standard (IPR 2022)",
+                kapitola="C.2 Kotvení stromů",
+                zdroj_strana=13,
+            ),
+        ]
+        chybejici = najdi_chybejici("Projekt řeší výsadbu na náměstí.",
+                                    podminky)
+        kotveni = [p for p in chybejici if p.nazev == "Kotvení stromu"]
+        self.assertEqual(len(kotveni[0].citace), 2)
+        self.assertEqual(kotveni[0].citace[0].text,
+                         "Strom musí být po výsadbě kotven třemi kůly.")
+
+    def test_prazdny_text_chybi_vse(self):
+        chybejici = najdi_chybejici("", [])
+        self.assertEqual(len(chybejici), 13)
+        self.assertEqual([p.nazev for p in chybejici],
+                         [p["nazev"] for p in SEZNAM])
+
+    def test_kmenova_tolerance_sklonovani(self):
+        text = ("Do výsadbové jámy se dá substrát a strom se zajistí "
+                "kotvením ze tří kůlů.")
+        chybejici = najdi_chybejici(text, [])
+        nazvy = [p.nazev for p in chybejici]
+        self.assertNotIn("Substrát / zemina", nazvy)
+        self.assertNotIn("Kotvení stromu", nazvy)
 
 
 if __name__ == "__main__":

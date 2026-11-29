@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from src.logic.chybejici_dokumentace import NIC_NECHYBI, UVOD
 from src.logic.models import Project, Pozadavek
 from src.logic.podminky import ZDROJ_DOKUMENT, hlavni_temata
 from src.services.storage import PROJECT_ROOT
@@ -16,6 +17,15 @@ def _zdroj_text(p) -> str:
         zdroj += f", kap. {p.kapitola}"
     if p.zdroj_strana:
         zdroj += f", str. {p.zdroj_strana}"
+    return zdroj
+
+
+def _citace_text(c) -> str:
+    zdroj = c.dokument or ""
+    if c.kapitola:
+        zdroj += f", kap. {c.kapitola}"
+    if c.strana:
+        zdroj += f", str. {c.strana}"
     return zdroj
 
 
@@ -38,6 +48,7 @@ def export_docx(
     pozadavek: Pozadavek,
     podminky: list | None = None,
     kolize: list | None = None,
+    chybejici: list | None = None,
     target: Path | None = None,
     celkem_podminek: int = 0,
     obrazky: list | None = None,
@@ -48,6 +59,7 @@ def export_docx(
 
     podminky = podminky or []
     kolize = kolize or []
+    chybejici = chybejici or []
     obrazky = obrazky or []
     pocty_zdroju = pocty_zdroju or []
 
@@ -76,7 +88,8 @@ def export_docx(
             f"Nalezeno {len(podminky)} podmínek k požadavku "
             f"(ze {celkem_podminek} vytěžených ze zdrojů). "
             f"Hlavní témata: {'; '.join(temata)}. "
-            f"Kolizí nalezeno: {len(kolize)}."
+            f"Kolizí nalezeno: {len(kolize)}. "
+            f"Chybí doplnit: {len(chybejici)} náležitostí."
         )
     else:
         doc.add_paragraph(
@@ -100,6 +113,23 @@ def export_docx(
         row[3].text = "ano" if p.plati_pro_projekt else "ne"
     if not podminky:
         doc.add_paragraph("Žádné podmínky zatím nebyly nalezeny.")
+
+    doc.add_heading("Požadavky na doplnění vstupní dokumentace", level=1)
+    doc.add_paragraph(UVOD)
+    if not chybejici:
+        doc.add_paragraph(NIC_NECHYBI)
+    else:
+        for pol in chybejici:
+            doc.add_paragraph(pol.nazev, style="List Bullet")
+            doc.add_paragraph(pol.co_doplnit)
+            if pol.citace:
+                for c in pol.citace:
+                    doc.add_paragraph(
+                        f"Vyžaduje např.: „{c.text}“ "
+                        f"({_citace_text(c)})"
+                    )
+            else:
+                doc.add_paragraph("Zdroj: " + "; ".join(pol.zdroje) + ".")
 
     doc.add_heading("Kolize s jinými standardy", level=1)
     if not kolize:

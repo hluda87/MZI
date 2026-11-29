@@ -59,8 +59,8 @@
   <button id="installBtn" class="secondary" type="button">Instalovat aplikaci</button>
 </div>
 
-<label for="soubor">1. Nahraj projekt (PDF, DOCX nebo TXT)</label>
-<input type="file" id="soubor" accept=".pdf,.docx,.txt">
+<label for="soubor">1. Nahraj projekt – jeden nebo více souborů (PDF, DOCX nebo TXT)</label>
+<input type="file" id="soubor" accept=".pdf,.docx,.txt" multiple>
 <button id="nahratBtn" type="button">Nahrát projekt</button>
 
 <label for="pozadavek">2. Konkrétní požadavek</label>
@@ -1097,17 +1097,35 @@ $("pridatZdrojBtn").onclick = () => {
   setStav("Zdroj přidán: " + (nazev || url.href));
 };
 
+/* Spojení textů z více souborů: každý s hlavičkou se svým názvem. */
+function spojTexty(casti) {
+  return casti.map(([nazev, text]) =>
+    "===== " + nazev + " =====\n\n" + (text || "(text se nepodařilo vytáhnout)")
+  ).join("\n\n");
+}
+
 $("nahratBtn").onclick = async () => {
-  const f = $("soubor").files[0];
-  if (!f) { alert("Vyber nejdřív soubor."); return; }
+  const soubory = Array.from($("soubor").files || []);
+  if (!soubory.length) { alert("Vyber nejdřív aspoň jeden soubor."); return; }
   try {
-    validateSoubor(f.name);
-    setStav("Čtu soubor " + f.name + "…");
-    const text = await extractText(f);
-    state.project = { nazev: f.name, id: Date.now().toString(36) };
+    soubory.forEach((f) => validateSoubor(f.name));
+    setStav("Čtu " + soubory.length + (soubory.length === 1 ? " soubor" : soubory.length < 5 ? " soubory" : " souborů") + "…");
+    const casti = [];
+    const bezTextu = [];
+    for (const f of soubory) {
+      const text = await extractText(f);
+      casti.push([f.name, text || ""]);
+      if (!text) bezTextu.push(f.name);
+    }
+    const nazev = soubory.length === 1 ? soubory[0].name
+      : soubory[0].name + " (+" + (soubory.length - 1) + (soubory.length === 2 ? " soubor)" : " soubory)");
+    const text = spojTexty(casti);
+    state.project = { nazev, id: Date.now().toString(36) };
     state.text = text || "";
-    if (!text) setStav("Nahráno: " + f.name + "\nPoznámka: text se nepodařilo vytáhnout (u PDF je potřeba internet pro pdf.js, u DOCX moderní prohlížeč). Soubor je uložený, výstup půjde vygenerovat.");
-    else setStav("Nahráno: " + f.name + "\nVytěžený text: " + text.length + " znaků.");
+    let stav = "Nahráno: " + soubory.map((f) => f.name).join(", ")
+      + "\nVytěžený text: " + text.length + " znaků.";
+    if (bezTextu.length) stav += "\nPoznámka: text se nepodařilo vytáhnout ze souboru " + bezTextu.join(", ") + " (u PDF je potřeba internet pro pdf.js, u DOCX moderní prohlížeč).";
+    setStav(stav);
     $("generovatBtn").disabled = false;
     ulozitDoPameti();
   } catch (e) { setStav("Chyba: " + e.message); }

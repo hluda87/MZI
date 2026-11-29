@@ -18,8 +18,8 @@ button:disabled { opacity: .5; }
 <h1>MZI – Přehled technických podmínek</h1>
 <p class="muted">Fáze 3 – podmínky ze 4 zdrojů, obrázky, historie přehledů. Lokálně, bez cloudu. Výstup: DOCX + PDF.</p>
 
-<label for="soubor">1. Nahraj projekt (PDF, DOCX nebo TXT)</label>
-<input type="file" id="soubor" accept=".pdf,.docx,.txt">
+<label for="soubor">1. Nahraj projekt – jeden nebo více souborů (PDF, DOCX nebo TXT)</label>
+<input type="file" id="soubor" accept=".pdf,.docx,.txt" multiple>
 <button id="nahratBtn">Nahrát projekt</button>
 <p id="nahranStav" class="muted"></p>
 
@@ -73,16 +73,16 @@ async function nactiHistorii() {
 nactiHistorii();
 
 document.getElementById("nahratBtn").onclick = async () => {
-  const f = document.getElementById("soubor").files[0];
-  if (!f) { alert("Vyber nejdřív soubor."); return; }
+  const soubory = Array.from(document.getElementById("soubor").files || []);
+  if (!soubory.length) { alert("Vyber nejdřív aspoň jeden soubor."); return; }
   const fd = new FormData();
-  fd.append("soubor", f);
+  soubory.forEach((f) => fd.append("soubor", f));
   const r = await fetch("/api/upload", { method: "POST", body: fd });
   const data = await r.json();
   if (!r.ok) { alert(data.chyba || "Nahrání selhalo."); return; }
   projectId = data.id;
   projectNazev = data.nazev;
-  document.getElementById("nahranStav").textContent = "Nahráno: " + data.nazev + " (id " + data.id + ")";
+  document.getElementById("nahranStav").textContent = "Nahráno: " + (data.soubory || [data.nazev]).join(", ") + " (id " + data.id + ")";
   document.getElementById("generovatBtn").disabled = false;
 };
 

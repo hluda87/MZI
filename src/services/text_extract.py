@@ -66,3 +66,15 @@ def extract_text(cesta: Path) -> str:
             return text
         return _extract_pdf_pdftotext(cesta)
     return ""
+
+
+def spoj_texty(casti: list[tuple[str, str]]) -> str:
+    """Spojení textů z více souborů: každý s hlavičkou se svým názvem.
+
+    Stejný formát jako spojTexty() v PWA, aby se chování nelišilo.
+    """
+    return "\n\n".join(
+        "===== " + nazev + " =====\n\n"
+        + (text if text else "(text se nepodařilo vytáhnout)")
+        for nazev, text in casti
+    )

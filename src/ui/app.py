@@ -32,7 +32,7 @@ from src.services.knowledge_base import (
     nacti_obrazky,
     nacti_vsechny_zdroje,
 )
-from src.services.text_extract import extract_text
+from src.services.text_extract import extract_text, spoj_texty
 
 UI_DIR = Path(__file__).resolve().parent
 _PROJECTS: dict[str, Project] = {}
@@ -112,24 +112,51 @@ class Handler(BaseHTTPRequestHandler):
                 "CONTENT_TYPE": self.headers.get("Content-Type", ""),
             },
         )
+        # Pozor: form.getlist() vrací jen hodnoty (.value), u souborů
+        # tedy bytes bez filename – proto form["soubor"], který při
+        # více souborech vrací list FieldStorage objektů.
         field = form["soubor"] if "soubor" in form else None
-        if field is None or not getattr(field, "filename", None):
+        if field is None:
+            pole = []
+        elif isinstance(field, list):
+            pole = field
+        else:
+            pole = [field]
+        pole = [f for f in pole if getattr(f, "filename", None)]
+        if not pole:
             self._send_json({"chyba": "Žádný soubor."}, status=400)
             return
-        nazev = Path(field.filename).name
-        try:
-            validate_project_file(nazev)
-        except ValueError as e:
-            self._send_json({"chyba": str(e)}, status=400)
-            return
-        data = field.file.read()
-        project = Project(nazev=nazev)
-        saved = storage.save_upload(data, nazev, project.id)
-        project.soubor = str(saved)
-        project.text = extract_text(saved)
+        nazvy = []
+        for field in pole:
+            nazev = Path(field.filename).name
+            try:
+                validate_project_file(nazev)
+            except ValueError as e:
+                self._send_json({"chyba": str(e)}, status=400)
+                return
+            nazvy.append(nazev)
+        project = Project(nazev=nazvy[0])
+        if len(nazvy) > 1:
+            project.nazev += " (+" + str(len(nazvy) - 1) + (
+                " soubor)" if len(nazvy) == 2 else " soubory)")
+        casti = []
+        prvni_soubor = None
+        for field, nazev in zip(pole, nazvy):
+            data = field.file.read()
+            saved = storage.save_upload(data, nazev, project.id)
+            if prvni_soubor is None:
+                prvni_soubor = saved
+            casti.append((nazev, extract_text(saved)))
+        project.soubor = str(prvni_soubor)
+        project.text = spoj_texty(casti)
         _PROJECTS[project.id] = project
         storage.append_project_to_index(project.to_dict())
-        self._send_json({"id": project.id, "nazev": project.nazev})
+        self._send_json({
+            "id": project.id,
+            "nazev": project.nazev,
+            "pocet_souboru": len(nazvy),
+            "soubory": nazvy,
+        })
 
     def _handle_generate(self):
         length = int(self.headers.get("Content-Length") or 0)

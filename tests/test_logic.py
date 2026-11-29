@@ -19,7 +19,7 @@ from src.services import storage
 from src.services.export_docx import export_docx
 from src.services.export_pdf import _export_pdf_fallback
 from src.services.knowledge_base import nacti_obrazky
-from src.services.text_extract import extract_text
+from src.services.text_extract import extract_text, spoj_texty
 
 # Vzorový text standardu: titul, obsah (TOC), kapitoly s holými kódy
 # i s názvem v řádku, normativní i popisné věty.
@@ -329,6 +329,25 @@ class TestHistorie(unittest.TestCase):
                 self.assertEqual(polozky[0]["podminky"], 3)
             finally:
                 storage.HISTORIE_FILE = puvodni
+
+
+class TestSpojTexty(unittest.TestCase):
+    def test_jeden_soubor(self):
+        vysledek = spoj_texty([("a.txt", "text A")])
+        self.assertEqual(vysledek, "===== a.txt =====\n\ntext A")
+
+    def test_dva_soubory_maji_obe_hlavicky_a_oba_texty(self):
+        vysledek = spoj_texty([("a.txt", "text A"), ("b.txt", "text B")])
+        self.assertIn("===== a.txt =====", vysledek)
+        self.assertIn("===== b.txt =====", vysledek)
+        self.assertIn("text A", vysledek)
+        self.assertIn("text B", vysledek)
+        self.assertLess(vysledek.index("text A"), vysledek.index("text B"))
+
+    def test_prazdny_text_ma_poznamku(self):
+        vysledek = spoj_texty([("a.pdf", "")])
+        self.assertIn("===== a.pdf =====", vysledek)
+        self.assertIn("nepodařilo vytáhnout", vysledek)
 
 
 if __name__ == "__main__":

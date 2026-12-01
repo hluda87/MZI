@@ -626,6 +626,22 @@ function zkontrolujKolize(prirazene) {
   }
   return vysledky;
 }
+/* --- Úvodní text výstupu: shrnutí požadavku. Jen z faktů (název
+   projektu, požadavek doslova, počty), nic se nevymýšlí. Stejná logika
+   jako v Pythonu (src/logic/uvod.py). */
+function mnozne(pocet, jedna, dveCtyri, petVic) {
+  if (pocet === 1) return jedna;
+  if (pocet >= 2 && pocet <= 4) return dveCtyri;
+  return petVic;
+}
+function sestavUvod(projektNazev, pozadavek, pocetPodminek, pocetZdroju, pocetKolizi, pocetChybejicich) {
+  const predlozka = pocetZdroju === 1 ? "z" : "ze";
+  return [
+    "Tento přehled vznikl na základě projektu „" + projektNazev + "“ a požadavku „" + pozadavek + "“.",
+    "Obsahuje " + pocetPodminek + " " + mnozne(pocetPodminek, "technickou podmínku", "technické podmínky", "technických podmínek") + " " + predlozka + " " + pocetZdroju + " " + mnozne(pocetZdroju, "zdroje", "zdrojů", "zdrojů") + ", " + pocetKolizi + " " + mnozne(pocetKolizi, "kolizi", "kolize", "kolizí") + " s jinými standardy a " + pocetChybejicich + " " + mnozne(pocetChybejicich, "chybějící náležitost", "chybějící náležitosti", "chybějících náležitostí") + " vstupní dokumentace.",
+    "Každá podmínka je doslovná věta ze zdroje s uvedením dokumentu, kapitoly a strany; nic není doplněno odhadem.",
+  ];
+}
 /* --- Požadavky na doplnění vstupní dokumentace: kontrolní seznam
    náležitostí. Položka je pokrytá, když je pokrytá aspoň jedna její
    fráze; fráze je pokrytá, když pro každé její slovo existuje v textu
@@ -976,6 +992,8 @@ function docxXml(projektNazev, pozadavek, podminky, kolize, celkemPodminek, poct
     + p("Projekt: " + projektNazev)
     + p("Požadavek: " + pozadavek)
     + p(poznamka)
+    + p("Úvod", "Heading1")
+    + sestavUvod(projektNazev, pozadavek, podminky.length, poctyZdroju.length || 1, kolize.length, chybejici.length).map((t) => p(t)).join("")
     + p("Shrnutí", "Heading1")
     + p(shrnuti)
     + p("Přehled technických podmínek", "Heading1")
@@ -1047,6 +1065,9 @@ function pdfRadky(projektNazev, pozadavek, podminky, kolize, celkemPodminek, poc
   } else {
     pridej("Faze 3 – podminky vytahuje aplikace sama z textu " + ZDROJ_DOKUMENT + " a dalsich zdroju. Kazda podminka je doslovna veta ze zdroje, nic se nevymysli.");
   }
+  out.push("");
+  out.push("Uvod");
+  for (const t of sestavUvod(projektNazev, pozadavek, podminky.length, poctyZdroju.length || 1, kolize.length, chybejici.length)) pridej(bezDiakritiky(t));
   out.push("");
   out.push("Shrnuti");
   if (podminky.length) {

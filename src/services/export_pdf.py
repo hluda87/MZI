@@ -15,6 +15,7 @@ from pathlib import Path
 from src.logic.chybejici_dokumentace import NIC_NECHYBI, UVOD
 from src.logic.models import Project, Pozadavek
 from src.logic.podminky import ZDROJ_DOKUMENT, hlavni_temata
+from src.logic.uvod import sestav_uvod
 from src.services.export_docx import _popisek_obrazku
 from src.services.storage import PROJECT_ROOT
 
@@ -125,6 +126,14 @@ def _radky_obsahu(
             f"{ZDROJ_DOKUMENT} a dalsich zdroju. Kazda podminka je "
             "doslovna veta ze zdroje, nic se nevymysli."
         )
+    out.append(("", False))
+    pridej("Uvod", nadpis=True)
+    for odstavec in sestav_uvod(
+        project.nazev, pozadavek.text, len(podminky),
+        len(pocty_zdroju) if pocty_zdroju else 1,
+        len(kolize), len(chybejici),
+    ):
+        pridej(_bez_diakritiky(odstavec))
     out.append(("", False))
     pridej("Shrnuti", nadpis=True)
     if podminky:

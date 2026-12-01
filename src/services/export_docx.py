@@ -8,6 +8,7 @@ from pathlib import Path
 from src.logic.chybejici_dokumentace import NIC_NECHYBI, UVOD
 from src.logic.models import Project, Pozadavek
 from src.logic.podminky import ZDROJ_DOKUMENT, hlavni_temata
+from src.logic.uvod import sestav_uvod
 from src.services.storage import PROJECT_ROOT
 
 
@@ -80,6 +81,14 @@ def export_docx(
             f"zdrojů ({ZDROJ_DOKUMENT} a další). Každá podmínka je "
             "doslovná věta ze zdroje, nic se nevymýšlí."
         )
+
+    doc.add_heading("Úvod", level=1)
+    for odstavec in sestav_uvod(
+        project.nazev, pozadavek.text, len(podminky),
+        len(pocty_zdroju) if pocty_zdroju else 1,
+        len(kolize), len(chybejici),
+    ):
+        doc.add_paragraph(odstavec)
 
     doc.add_heading("Shrnutí", level=1)
     if podminky:

@@ -15,6 +15,7 @@ from src.logic.podminky import (
     vytahni_podminky_ze_zdroju,
     zkontroluj_kolize,
 )
+from src.logic.uvod import sestav_uvod
 from src.logic.validation import validate_pozadavek, validate_project_file
 from src.services import storage
 from src.services.export_docx import export_docx
@@ -500,6 +501,83 @@ class TestChybejiciDokumentace(unittest.TestCase):
         nazvy = [p.nazev for p in chybejici]
         self.assertNotIn("Substrát / zemina", nazvy)
         self.assertNotIn("Kotvení stromu", nazvy)
+
+
+class TestUvod(unittest.TestCase):
+    def test_uvod_litomerice(self):
+        uvod = sestav_uvod(
+            "Revitalizace-Lodniho-namesti-Litomerice-Sury-2022.pdf",
+            "Výsadba stromů na Lodním náměstí v Litoměřicích",
+            20, 4, 4, 0,
+        )
+        self.assertEqual(len(uvod), 3)
+        self.assertIn("Revitalizace-Lodniho-namesti-Litomerice-Sury-2022.pdf", uvod[0])
+        self.assertIn("Výsadba stromů na Lodním náměstí v Litoměřicích", uvod[0])
+        self.assertEqual(
+            uvod[1],
+            "Obsahuje 20 technických podmínek ze 4 zdrojů, 4 kolize "
+            "s jinými standardy a 0 chybějících náležitostí vstupní "
+            "dokumentace.",
+        )
+        self.assertIn("nic není doplněno odhadem", uvod[2])
+
+    def test_uvod_maly_text_deset_chybejicich(self):
+        uvod = sestav_uvod("mzi-maly.txt", "Výsadba stromů na náměstí", 20, 4, 4, 10)
+        self.assertIn("10 chybějících náležitostí", uvod[1])
+
+    def test_uvod_mnozne_tvary(self):
+        self.assertIn(
+            "1 technickou podmínku z 1 zdroje, 1 kolizi s jinými "
+            "standardy a 1 chybějící náležitost",
+            sestav_uvod("P", "R", 1, 1, 1, 1)[1],
+        )
+        self.assertIn(
+            "2 technické podmínky ze 2 zdrojů, 2 kolize s jinými "
+            "standardy a 2 chybějící náležitosti",
+            sestav_uvod("P", "R", 2, 2, 2, 2)[1],
+        )
+        self.assertIn(
+            "5 technických podmínek ze 5 zdrojů, 5 kolizí s jinými "
+            "standardy a 5 chybějících náležitostí",
+            sestav_uvod("P", "R", 5, 5, 5, 5)[1],
+        )
+        self.assertIn(
+            "0 technických podmínek ze 0 zdrojů, 0 kolizí s jinými "
+            "standardy a 0 chybějících náležitostí",
+            sestav_uvod("P", "R", 0, 0, 0, 0)[1],
+        )
+
+    def test_uvod_v_docx(self):
+        projekt = Project(nazev="Test")
+        pozadavek = Pozadavek(project_id=projekt.id, text="výsadba")
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "test.docx"
+            export_docx(
+                projekt, pozadavek, podminky=[], kolize=[],
+                target=target, celkem_podminek=0,
+                pocty_zdroju=[("Městský standard (IPR 2022)", 5)],
+            )
+            from docx import Document
+
+            doc = Document(str(target))
+            text = "\n".join(p.text for p in doc.paragraphs)
+            self.assertIn("Úvod", text)
+            self.assertIn("Tento přehled vznikl na základě projektu „Test“", text)
+            self.assertLess(text.index("Úvod"), text.index("Shrnutí"))
+
+    def test_uvod_v_pdf_radky(self):
+        from src.services.export_pdf import _radky_obsahu
+
+        projekt = Project(nazev="Test")
+        pozadavek = Pozadavek(project_id=projekt.id, text="výsadba")
+        radky = _radky_obsahu(projekt, pozadavek, [], [], 0)
+        self.assertIn(("Uvod", True), radky)
+        text = " ".join(t for t, _ in radky)
+        self.assertIn("Tento prehled vznikl na zaklade projektu", text)
+        self.assertLess(
+            [t for t, _ in radky].index("Uvod"),
+            [t for t, _ in radky].index("Shrnuti"),
+        )
 
 
 if __name__ == "__main__":
